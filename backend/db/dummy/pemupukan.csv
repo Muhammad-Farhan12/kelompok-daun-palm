@@ -1,0 +1,4 @@
+lahan_id,tanggal_pemupukan,jenis_pupuk,dosis_kg,luas_diaplikasi_ha,interval_rekomendasi_hari,dilakukan_oleh,catatan
+1,2026-02-22,npk,360,2,120,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2025-10-25,urea,380,2,120,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2025-06-27,npk,400,2,120,3,[DUMMY] data contoh untuk demo modul agronomi

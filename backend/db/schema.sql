@@ -1,8 +1,10 @@
 -- Jalankan SQL ini di Supabase SQL Editor
 -- v2: model upah borongan per ha (lihat migration_002_borongan_per_ha.sql untuk changelog)
 -- v3: verifikasi email saat daftar + ganti/lupa password via PIN 6 digit
--- v4: modul agronomi — pupuk, kondisi pohon, hama, cuaca (lihat migration_003_agronomi.sql)
+-- v4: (dihapus 11 Jul 2026 — modul agronomi lama di luar scope, lihat catatan v6)
 -- v5: sertifikat tanah + status lahan kosong/ditanam (lihat migration_005_sertifikat.sql)
+-- v6: modul agronomi baru — cuaca, hama, pemupukan (lihat migration_006_agronomi.sql).
+--     Dibangun ulang dari nol (bukan restore v4) — skema, scope, dan cakupan fitur beda.
 
 CREATE TABLE IF NOT EXISTS users (
   id                 SERIAL PRIMARY KEY,
@@ -282,4 +284,91 @@ SELECT
   )                            AS skor_kelayakan
 
 FROM lahan l
+WHERE l.is_active = TRUE;
+
+-- ============================================================
+-- v6: Modul Agronomi — cuaca, hama, pemupukan
+-- Lihat migration_006_agronomi.sql untuk changelog & rasional.
+-- ============================================================
+
+-- Log cuaca harian per lahan — 'aktual' diinput manual, 'prediksi' dihasilkan
+-- sistem dari rata-rata + tren N hari terakhir (lihat agronomyController.js).
+CREATE TABLE IF NOT EXISTS cuaca_harian (
+  id                 SERIAL PRIMARY KEY,
+  lahan_id           INTEGER NOT NULL REFERENCES lahan(id),
+  tanggal            DATE NOT NULL,
+  suhu_celsius       NUMERIC(4,1),
+  curah_hujan_mm     NUMERIC(6,1),
+  kelembapan_persen  NUMERIC(5,2),
+  kondisi            TEXT CHECK (kondisi IN (
+                       'cerah', 'berawan', 'hujan_ringan', 'hujan_lebat', 'badai'
+                     )),
+  sumber             TEXT NOT NULL DEFAULT 'aktual' CHECK (sumber IN ('aktual', 'prediksi')),
+  dicatat_oleh       INTEGER REFERENCES users(id),
+  created_at         TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (lahan_id, tanggal, sumber)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cuaca_lahan_tanggal ON cuaca_harian(lahan_id, tanggal DESC);
+
+-- Laporan serangan hama per lahan
+CREATE TABLE IF NOT EXISTS laporan_hama (
+  id                  SERIAL PRIMARY KEY,
+  lahan_id            INTEGER NOT NULL REFERENCES lahan(id),
+  tanggal_laporan     DATE NOT NULL,
+  jenis_hama          TEXT NOT NULL CHECK (jenis_hama IN (
+                        'ulat_api', 'tikus', 'kumbang_tanduk', 'tungau', 'babi_hutan', 'lainnya'
+                      )),
+  tingkat_serangan    TEXT NOT NULL CHECK (tingkat_serangan IN ('ringan', 'sedang', 'berat')),
+  area_terdampak_ha   NUMERIC(6,2),
+  tindakan            TEXT,
+  status              TEXT NOT NULL DEFAULT 'baru' CHECK (status IN ('baru', 'ditangani', 'selesai')),
+  dilaporkan_oleh     INTEGER REFERENCES users(id),
+  catatan             TEXT,
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_hama_lahan ON laporan_hama(lahan_id, status);
+
+-- Riwayat pemupukan per lahan — dipakai untuk hitung frekuensi & status keterlambatan
+CREATE TABLE IF NOT EXISTS pemupukan (
+  id                       SERIAL PRIMARY KEY,
+  lahan_id                 INTEGER NOT NULL REFERENCES lahan(id),
+  tanggal_pemupukan        DATE NOT NULL,
+  jenis_pupuk              TEXT NOT NULL CHECK (jenis_pupuk IN (
+                             'urea', 'npk', 'kcl', 'dolomit', 'organik', 'lainnya'
+                           )),
+  dosis_kg                 NUMERIC(8,2),
+  luas_diaplikasi_ha       NUMERIC(6,2),
+  interval_rekomendasi_hari INTEGER NOT NULL DEFAULT 120, -- default: pemupukan sawit dewasa ~3x/tahun
+  dilakukan_oleh           INTEGER REFERENCES users(id),
+  catatan                  TEXT,
+  created_at               TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pemupukan_lahan_tanggal ON pemupukan(lahan_id, tanggal_pemupukan DESC);
+
+-- View: status pemupukan per lahan (dipakai admin/pemilik untuk lihat lahan yang "telat pupuk")
+CREATE OR REPLACE VIEW lahan_status_pemupukan AS
+SELECT
+  l.id                        AS lahan_id,
+  l.nama                      AS nama_lahan,
+  l.pemilik_id,
+  terakhir.tanggal_pemupukan  AS pemupukan_terakhir,
+  terakhir.interval_rekomendasi_hari,
+  (CURRENT_DATE - terakhir.tanggal_pemupukan) AS hari_sejak_pemupukan,
+  CASE
+    WHEN terakhir.tanggal_pemupukan IS NULL THEN 'belum_pernah'
+    WHEN (CURRENT_DATE - terakhir.tanggal_pemupukan) > terakhir.interval_rekomendasi_hari THEN 'terlambat'
+    WHEN (CURRENT_DATE - terakhir.tanggal_pemupukan) > (terakhir.interval_rekomendasi_hari - 14) THEN 'perlu_segera'
+    ELSE 'aman'
+  END                          AS status_pemupukan
+FROM lahan l
+LEFT JOIN LATERAL (
+  SELECT tanggal_pemupukan, interval_rekomendasi_hari
+  FROM pemupukan
+  WHERE pemupukan.lahan_id = l.id
+  ORDER BY tanggal_pemupukan DESC
+  LIMIT 1
+) terakhir ON TRUE
 WHERE l.is_active = TRUE;

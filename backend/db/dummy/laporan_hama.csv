@@ -1,0 +1,6 @@
+lahan_id,tanggal_laporan,jenis_hama,tingkat_serangan,area_terdampak_ha,tindakan,status,dilaporkan_oleh,catatan
+1,2026-05-04,tungau,ringan,1.19,Monitoring rutin,selesai,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2026-05-16,tikus,sedang,1.59,Monitoring rutin,selesai,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2026-06-23,kumbang_tanduk,sedang,1.53,Monitoring rutin,baru,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2026-06-26,tikus,ringan,1.13,Monitoring rutin,baru,3,[DUMMY] data contoh untuk demo modul agronomi
+1,2026-06-28,ulat_api,ringan,1.07,Monitoring rutin,baru,3,[DUMMY] data contoh untuk demo modul agronomi

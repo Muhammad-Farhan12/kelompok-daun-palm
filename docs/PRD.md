@@ -146,6 +146,10 @@ Dalam koperasi, lahan = aset anggota. **Harga panen dihitung berdasarkan harga l
 | AI Chatbot: tanya-jawab berbasis data panen pribadi (Gemini API via backend) | Pemilik |
 | Estimasi tren pendapatan 1–3 bulan ke depan (LLM) | Pemilik |
 | Set harga TBS/kg & tarif borongan per ha (global/per lahan), input data historis untuk testing | Admin/PT |
+| Input data sertifikat lahan (jenis, nomor, nama pemilik, masa berlaku HGU, STDB) + upload dokumen pendukung | Pemilik |
+| Verifikasi sertifikat (verified/ditolak/perlu_perbaikan), skor kelayakan, alert otomatis (HGU expired, belum ada STDB, nama tidak cocok) | Admin/PT |
+| Ekspor daftar lahan layak kredit bank & program PSR BPDPKS | Admin/PT |
+| Riwayat kepemilikan lahan (warisan/jual-beli) dengan validasi dokumen | Pemilik & Admin |
 
 ### 4.2 Out of Scope — v1
 
@@ -298,6 +302,64 @@ Setiap FR harus:
 
 ---
 
+### 6.8 FR — Sertifikat & Kepemilikan Lahan
+
+> Sertifikat tanah adalah **basis legal koperasi**: syarat pengajuan kredit replanting ke
+> bank, syarat akses program subsidi PSR BPDPKS (Rp 60 juta/ha), dan syarat traceability
+> ke PT bersertifikat RSPO/ISPO. Ini fitur inti, bukan pelengkap opsional — sebelumnya
+> sempat didokumentasikan terpisah sebagai "Add-on Sertifikat Tanah"
+> (`docs/add-on-sertifikat.md`, sudah digabung ke sini dan dihapus).
+
+**Input data (Pemilik)**
+
+| FR ID | Actor | Sistem harus… | Trigger | MoSCoW |
+|---|---|---|---|---|
+| FR-S00 | Pemilik | Menandai lahan sebagai kosong (belum ditanam) saat registrasi — tahun tanam wajib hanya jika status sudah ditanam | Tambah lahan | M |
+| FR-S01 | Pemilik | Input data sertifikat: jenis (SHM/HGU/HGB/SKT/Girik/AJB/Belum ada), nomor, nama pemilik di sertifikat (bisa beda dengan user), tanggal terbit | Tambah/edit lahan | M |
+| FR-S02 | Pemilik | Input masa berlaku khusus untuk HGU (35 tahun, bisa diperpanjang) | Form sertifikat, jenis HGU | M |
+| FR-S03 | Pemilik | Input status STDB (Surat Tanda Daftar Budidaya): punya/tidak, nomor STDB | Form sertifikat | M |
+| FR-S04 | Pemilik | Upload scan/foto dokumen: sertifikat utama, STDB, KTP pemilik, peta lahan | Layar Dokumen Sertifikat | M |
+| FR-S05 | Pemilik | Input koordinat GPS lahan (manual atau auto-detect) | Form sertifikat | S |
+| FR-S06 | Sistem | Menampilkan status verifikasi (pending/verified/ditolak/perlu_perbaikan); mengubah field sertifikat setelah verified akan membatalkan (reset) status verifikasi yang sudah ada | Layar Kelola Lahan | M |
+| FR-S07 | Pemilik | Menampilkan catatan admin (alert, perlu perbaikan) langsung di card lahan | Layar Kelola Lahan | S |
+
+**Verifikasi (Admin/PT)**
+
+| FR ID | Actor | Sistem harus… | Trigger | MoSCoW |
+|---|---|---|---|---|
+| FR-S10 | Admin | Menampilkan daftar semua lahan anggota dengan status verifikasi sertifikat | Menu Verifikasi Sertifikat | M |
+| FR-S11 | Sistem | Menghitung skor kelayakan per lahan (kombinasi jenis sertifikat + STDB + kelengkapan dokumen + koordinat GPS) | Otomatis | M |
+| FR-S12 | Admin | Memfilter lahan: pending verifikasi, belum ada STDB, HGU akan expired, nama tidak cocok | Menu Verifikasi Sertifikat | M |
+| FR-S13 | Admin | Membuka detail lahan → lihat dokumen yang di-upload → set status verified/ditolak/perlu_perbaikan dengan catatan | Detail lahan | M |
+| FR-S14 | Admin | Mengirim catatan perbaikan ke Pemilik | Detail lahan | M |
+| FR-S15 | Admin | Melihat riwayat kepemilikan lahan (warisan, jual-beli) dengan validasi akta | Detail lahan | S |
+| FR-S16 | Admin | Menandai kepemilikan sebagai "divalidasi koperasi" setelah dokumen lengkap | Detail lahan | S |
+| FR-S17 | Admin | Mengekspor daftar lahan layak kredit bank (SHM/HGU + STDB + verified + tanpa alert aktif) | Menu Ekspor Program | M |
+| FR-S18 | Admin | Mengekspor daftar lahan layak program PSR BPDPKS (kriteria kredit bank + usia pohon >20 tahun + bukan hutan lindung) | Menu Ekspor Program | M |
+
+**Alert otomatis (Sistem, cron harian 00:00 WIB)**
+
+| FR ID | Actor | Sistem harus… | Trigger | MoSCoW |
+|---|---|---|---|---|
+| FR-S20 | Sistem | Membuat alert `hgu_akan_expired` jika HGU expire dalam <2 tahun | Cron harian | M |
+| FR-S21 | Sistem | Membuat alert `sertifikat_expired` jika HGU sudah lewat masa berlaku | Cron harian | M |
+| FR-S22 | Sistem | Membuat alert `belum_ada_sertifikat` jika lahan masih SKT/Girik terdaftar >6 bulan | Cron harian | S |
+| FR-S23 | Sistem | Membuat alert `belum_ada_stdb` untuk lahan swadaya tanpa STDB | Cron harian | M |
+| FR-S24 | Sistem | Membuat alert `nama_tidak_cocok` jika nama pemilik di sertifikat ≠ nama user (indikasi warisan belum diurus) | Cron harian | M |
+| FR-S25 | Sistem | Mengirim notifikasi ringkasan ke Admin setiap hari jika ada alert baru | Cron harian | S |
+| FR-S26 | Sistem | Menampilkan badge merah di dashboard admin untuk lahan dengan alert kritis | Dashboard admin | M |
+
+**Riwayat kepemilikan**
+
+| FR ID | Actor | Sistem harus… | Trigger | MoSCoW |
+|---|---|---|---|---|
+| FR-S30 | Pemilik | Input riwayat pengalihan lahan: warisan, jual-beli, hibah, atau balik nama awal | Layar riwayat lahan | S |
+| FR-S31 | Pemilik | Upload akta pendukung (akta waris, AJB, notaris) | Layar riwayat lahan | S |
+| FR-S32 | Admin | Memvalidasi riwayat pengalihan berdasarkan dokumen yang di-upload | Detail lahan | S |
+| FR-S33 | Sistem | Mengunci lahan (tidak bisa diproses untuk kredit/PSR) sampai riwayat kepemilikan divalidasi | Otomatis | S |
+
+---
+
 ## 7. User Workflows
 
 ### 7.1 Workflow: Mandor — Input Panen Harian
@@ -429,11 +491,77 @@ Setiap FR harus:
 | target_panen_kg_per_bulan | numeric(10,2) | |
 | lokasi_desa | text | |
 | is_active | boolean | DEFAULT true |
+| status_lahan | text | CHECK (status_lahan IN ('kosong', 'ditanam')), DEFAULT 'ditanam' |
+| jenis_sertifikat | text | CHECK IN ('SHM','HGU','HGB','SKT','Girik','AJB','Belum ada'), DEFAULT 'Belum ada' |
+| nama_pemilik_sertifikat | text | bisa beda dari `users.full_name` (warisan belum balik nama) |
+| tanggal_terbit | date | |
+| masa_berlaku_sampai | date | khusus HGU (35 tahun) |
+| punya_stdb | boolean | DEFAULT false |
+| nomor_stdb | text | |
+| koordinat_lat / koordinat_lng | numeric(10,7) | GPS untuk cross-check |
+| status_verifikasi | text | CHECK IN ('pending','verified','ditolak','perlu_perbaikan'), DEFAULT 'pending' |
+| verifikasi_catatan | text | |
+| verified_by | integer | FK → users (role admin) |
+| verified_at | timestamptz | |
+| riwayat_terkunci | boolean | DEFAULT false — TRUE memblokir kredit/PSR sampai riwayat kepemilikan divalidasi (FR-S33) |
 | created_at | timestamptz | |
 
-**Business Constraint**: nomor_sertifikat wajib unik di seluruh sistem (satu lahan = satu sertifikat), boleh kosong (`NULL`) sampai Pemilik melengkapinya. Lahan tidak otomatis dibuat saat registrasi Pemilik — Pemilik mendaftarkan lahannya sendiri lewat layar "Kelola Lahan" → "+ Tambah Lahan" (`POST /api/lahan`).
+**Business Constraint**: nomor_sertifikat wajib unik di seluruh sistem (satu lahan = satu sertifikat), boleh kosong (`NULL`) sampai Pemilik melengkapinya. `status_lahan='kosong'` mewajibkan `tahun_tanam IS NULL`; `status_lahan='ditanam'` mewajibkan `tahun_tanam` terisi. Mengubah field sertifikat mereset `status_verifikasi` ke `pending` (FR-S06). Lahan tidak otomatis dibuat saat registrasi Pemilik — Pemilik mendaftarkan lahannya sendiri lewat layar "Kelola Lahan" → "+ Tambah Lahan" (`POST /api/lahan`).
 
-### 9.3 Entity: lahan_mandor
+### 9.3 Entity: dokumen_sertifikat
+
+Scan/foto sertifikat dan dokumen pendukung, disimpan di Supabase Storage (bucket privat `dokumen-sertifikat`, akses lewat signed URL dari backend — bukan RLS Storage).
+
+| Field | Tipe | Constraint |
+|---|---|---|
+| id | serial | PK |
+| lahan_id | integer | FK → lahan, ON DELETE CASCADE |
+| jenis_dokumen | text | CHECK IN ('sertifikat_utama','stdb','sppl','ajb','akta_waris','ktp_pemilik','peta_lahan','lainnya') |
+| nama_file | text | |
+| storage_path | text | path di Supabase Storage |
+| ukuran_kb | integer | |
+| mime_type | text | |
+| uploaded_by | integer | FK → users |
+| uploaded_at | timestamptz | |
+| catatan | text | |
+
+### 9.4 Entity: riwayat_kepemilikan
+
+Melacak pengalihan kepemilikan lahan (warisan, jual-beli) — kasus umum di sawit rakyat yang diwariskan tanpa balik nama sertifikat.
+
+| Field | Tipe | Constraint |
+|---|---|---|
+| id | serial | PK |
+| lahan_id | integer | FK → lahan |
+| pemilik_sebelumnya / pemilik_sekarang | text | nama pemilik lama/baru |
+| pemilik_id_baru | integer | FK → users |
+| jenis_pengalihan | text | CHECK IN ('warisan','jual_beli','hibah','balik_nama_awal') |
+| tanggal_pengalihan | date | |
+| nomor_akta | text | nomor AJB atau akta waris |
+| notaris | text | |
+| catatan | text | |
+| divalidasi_koperasi | boolean | DEFAULT false |
+| validated_by | integer | FK → users (role admin) |
+| validated_at | timestamptz | |
+| created_at | timestamptz | |
+
+### 9.5 Entity: alert_sertifikat
+
+Alert otomatis dari cron job harian (lihat FR-S20–S26).
+
+| Field | Tipe | Constraint |
+|---|---|---|
+| id | serial | PK |
+| lahan_id | integer | FK → lahan |
+| jenis_alert | text | CHECK IN ('hgu_akan_expired','sertifikat_expired','belum_ada_sertifikat','belum_ada_stdb','nama_tidak_cocok','sengketa','perlu_verifikasi_ulang') |
+| tingkat_urgensi | text | CHECK IN ('rendah','sedang','tinggi','kritis') |
+| pesan | text | |
+| ditangani | boolean | DEFAULT false |
+| created_at | timestamptz | |
+| resolved_at | timestamptz | |
+| resolved_by | integer | FK → users |
+
+### 9.6 Entity: lahan_mandor
 
 Penugasan Mandor ke Lahan (many-to-many, dengan status persetujuan).
 
@@ -447,7 +575,7 @@ Penugasan Mandor ke Lahan (many-to-many, dengan status persetujuan).
 
 Saat registrasi, mandor awal otomatis di-assign dengan status `approved`. Mandor hanya bisa akses/input ke lahan dengan baris `status='approved'` di sini.
 
-### 9.4 Entity: harga_tbs
+### 9.7 Entity: harga_tbs
 
 Harga beli TBS (tandan buah segar) dari PT — dasar perhitungan **nilai jual**, terpisah dari upah.
 
@@ -462,7 +590,7 @@ Harga beli TBS (tandan buah segar) dari PT — dasar perhitungan **nilai jual**,
 
 **Query harga aktif**: `WHERE berlaku_dari <= CURRENT_DATE AND (berlaku_sampai IS NULL OR berlaku_sampai >= CURRENT_DATE)`
 
-### 9.5 Entity: tarif_borongan
+### 9.8 Entity: tarif_borongan
 
 Tarif upah borongan per hektare — dasar perhitungan **upah**, model koperasi (bukan per kg).
 
@@ -478,7 +606,7 @@ Tarif upah borongan per hektare — dasar perhitungan **upah**, model koperasi (
 
 **Query tarif aktif**: cek `lahan_id` spesifik dulu (`ORDER BY berlaku_dari DESC LIMIT 1`), fallback ke baris dengan `lahan_id IS NULL` jika tidak ada.
 
-### 9.6 Entity: pekerja
+### 9.9 Entity: pekerja
 
 | Field | Tipe | Constraint |
 |---|---|---|
@@ -491,7 +619,7 @@ Tarif upah borongan per hektare — dasar perhitungan **upah**, model koperasi (
 | is_active | boolean | DEFAULT true |
 | created_at | timestamptz | |
 
-### 9.7 Entity: sesi_panen
+### 9.10 Entity: sesi_panen
 
 | Field | Tipe | Constraint |
 |---|---|---|
@@ -515,7 +643,7 @@ Tarif upah borongan per hektare — dasar perhitungan **upah**, model koperasi (
 | synced | boolean | DEFAULT true — false berarti baris ini masuk lewat `/api/harvest/sync` dari antrian offline |
 | created_at | timestamptz | |
 
-### 9.8 Entity: ancak_pekerja (dulu disebut `upah_panen`)
+### 9.11 Entity: ancak_pekerja (dulu disebut `upah_panen`)
 
 Satu baris = porsi ancak (dalam ha) yang dikerjakan satu pekerja dalam satu sesi panen.
 
@@ -529,14 +657,17 @@ Satu baris = porsi ancak (dalam ha) yang dikerjakan satu pekerja dalam satu sesi
 | upah_pekerja | numeric(12,0) | GENERATED: porsi_ha × tarif_pekerja_per_ha |
 | created_at | timestamptz | |
 
-### 9.9 Diagram Relasi (ERD Ringkas)
+### 9.12 Diagram Relasi (ERD Ringkas)
 
 ```
 users ──< lahan ──< lahan_mandor >── users (mandor)
   │           │
-  │           └──< sesi_panen ──< ancak_pekerja >── pekerja
-  │                                                    │
-  └────────────────────────────────────────────────────┘
+  │           ├──< sesi_panen ──< ancak_pekerja >── pekerja
+  │           │                                        │
+  │           ├──< dokumen_sertifikat                   │
+  │           ├──< riwayat_kepemilikan                   │
+  │           └──< alert_sertifikat                      │
+  └───────────────────────────────────────────────────────┘
                     (pekerja.lahan_id, pekerja.mandor_id)
 
 harga_tbs      ──→ sesi_panen.harga_per_kg (snapshot)
@@ -544,7 +675,7 @@ tarif_borongan ──→ sesi_panen.tarif_mandor_per_ha (snapshot)
 tarif_borongan ──→ ancak_pekerja.tarif_pekerja_per_ha (snapshot)
 ```
 
-### 9.10 Daftar Endpoint API
+### 9.13 Daftar Endpoint API
 
 Lihat `docs/architecture.md` bagian "Backend API — Daftar Endpoint" untuk daftar lengkap route, role yang diizinkan, dan payload masing-masing endpoint backend Node.js.
 
@@ -595,3 +726,4 @@ Lihat `docs/architecture.md` bagian "Backend API — Daftar Endpoint" untuk daft
 | v1.0 | 28 Mei 2026 | Tim Daun | Final: Design Considerations, Data Entities, NFR, Release Plan |
 | v2.0 | 29 Jun 2026 | — | Major update: model koperasi, klaster lahan, AI chatbot, prediksi replanting, harga PT, offline-first, Flutter + Supabase stack, FR lengkap per role |
 | v2.1 | 5 Jul 2026 | — | Selaraskan dengan implementasi aktual & keputusan stack terbaru: upah borongan per ha (bukan per kg) untuk pekerja & mandor, skema `harga_tbs`/`tarif_borongan`/`ancak_pekerja`, auth JWT custom via backend Node.js (bukan Supabase Auth/RLS langsung), offline queue lokal (SharedPreferences, bukan Hive), AI chatbot pindah ke Gemini API |
+| v2.2 | 13 Jul 2026 | — | Gabungkan `docs/add-on-sertifikat.md` ke PRD sebagai fitur utama (bukan add-on): scope MVP (4.1), FR-S00–S33 (6.8), entity `lahan` diperluas + entity baru `dokumen_sertifikat`/`riwayat_kepemilikan`/`alert_sertifikat` (9.2–9.5), ERD (9.12). Dokumen add-on terpisah dihapus |

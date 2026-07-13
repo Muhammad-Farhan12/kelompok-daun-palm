@@ -52,8 +52,8 @@ Sawit/
 | [`docs/architecture.md`](docs/architecture.md) | Struktur folder, skema Supabase |
 | [`docs/ui-system.md`](docs/ui-system.md) | Color tokens, typography, spacing |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | Integrasi chatbot Gemini |
-| [`docs/add-on-sertifikat.md`](docs/add-on-sertifikat.md) | Modul sertifikat tanah lahan |
 | [`docs/deploy.md`](docs/deploy.md) | **Build APK, deploy backend ke Render, install ke HP** |
+| [`docs/deploy-cloudflare-tunnel.md`](docs/deploy-cloudflare-tunnel.md) | Alternatif: self-host backend sendiri lewat Cloudflare Tunnel |
 
 ---
 

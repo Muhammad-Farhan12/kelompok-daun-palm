@@ -96,6 +96,23 @@ Semua data real-time via Supabase. Mandor wajib bisa kerja offline.
 > **hanya** dibuat lewat layar "Kelola Lahan" → "+ Tambah Lahan" (`POST /api/lahan`). Fix
 > tambahan: `mobile/android/gradle.properties` (`org.gradle.jvmargs`) diturunkan dari `-Xmx8G`
 > ke `-Xmx4G` karena Gradle daemon OOM crash di mesin dev dengan RAM 15GB.
+>
+> **(13 Jul 2026) Modul Agronomi dihidupkan lagi — versi baru, scope lebih kecil**: fokus
+> hanya 3 hal — prediksi cuaca, laporan hama, dan tracking frekuensi pemupukan (TIDAK ada
+> tabel "kondisi pohon" seperti versi lama yang dihapus 11 Jul). Backend baru:
+> `backend/js/agronomyController.js` (endpoint `/api/lahan/:id/cuaca`,
+> `/api/lahan/:id/cuaca/prediksi`, `/api/lahan/:id/hama`, `/api/lahan/:id/pemupukan`,
+> `/api/lahan/:id/pemupukan/status`), `backend/js/adminAgronomyController.js`
+> (`/api/admin/agronomi-ringkasan`), dan `backend/js/agronomyHelper.js` (logika prediksi
+> cuaca & status pemupukan, dipakai bareng oleh controller dan seed script). Skema baru:
+> tabel `cuaca_harian`/`laporan_hama`/`pemupukan` + view `lahan_status_pemupukan` di
+> `backend/db/schema.sql` (v6) — **jalankan `backend/db/migration_006_agronomi.sql` di
+> Supabase SQL Editor dulu**, belum otomatis ter-apply. Prediksi cuaca murni
+> rata-rata+tren dari 7 hari data aktual terakhir (bukan integrasi API cuaca eksternal —
+> di luar scope, tidak ada dependency baru yang ditambahkan). Data dummy: jalankan
+> `node backend/db/seed_agronomi_dummy.js` dari folder `backend/` — generate CSV ke
+> `backend/db/dummy/*.csv` DAN seed langsung ke Supabase (idempoten, aman diulang).
+> Belum ada UI Flutter untuk modul ini — baru backend + skema + data dummy.
 
 ---
 

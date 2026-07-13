@@ -77,7 +77,7 @@ dev_dependencies:
 > di-cache di level OS/launcher). Folder `Icon/` di project root hanya arsip, tidak dibaca
 > build Flutter. iOS belum di-generate (folder `ios/` belum ada di project ini).
 >
-> **Catatan (11 Jul 2026)**: Add-on Sertifikat Tanah menambah 3 dependency baru untuk upload
+> **Catatan (11 Jul 2026)**: Fitur Sertifikat Tanah (lihat `docs/PRD.md` bagian 6.8) menambah 3 dependency baru untuk upload
 > dokumen & koordinat GPS lahan: `image_picker` (^1.x, foto sertifikat/STDB/KTP dari
 > kamera/galeri), `file_picker` (^8.x, pilih PDF untuk dokumen yang sudah di-scan),
 > `geolocator` (^13.x, auto-detect GPS lahan — FR-S05). Permission `CAMERA`,
@@ -86,7 +86,7 @@ dev_dependencies:
 > multipart upload) dan `node-cron` (^4.x, jadwal alert sertifikat harian).
 >
 > **Catatan (11 Jul 2026)**: `lib/core/constants/` (app_colors, app_text_styles, app_spacing,
-> app_radius, app_strings, app_constants) di-bootstrap untuk fitur add-on baru — sebelumnya
+> app_radius, app_strings, app_constants) di-bootstrap untuk fitur Sertifikat Tanah baru — sebelumnya
 > folder ini belum ada sama sekali dan semua screen existing (login, dashboard, kelola_lahan,
 > dll) masih hardcode warna/spacing langsung. `provider` (sudah lama didokumentasikan di sini
 > tapi belum ter-install) dan `google_fonts` (baru, dipakai `AppTextStyles` sesuai

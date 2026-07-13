@@ -17,6 +17,8 @@ app.use('/api/price',   require('./priceController'));
 app.use('/api/chatbot', require('./chatbotController'));
 app.use('/api/lahan',   require('./sertifikatController'));
 app.use('/api/admin',   require('./adminSertifikatController'));
+app.use('/api/lahan',   require('./agronomyController'));
+app.use('/api/admin',   require('./adminAgronomyController'));
 
 // Cron harian 00:00 WIB — generate alert sertifikat (HGU expired, belum STDB, nama tidak cocok, dll)
 cron.schedule('0 0 * * *', () => {

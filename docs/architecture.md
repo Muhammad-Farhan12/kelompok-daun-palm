@@ -31,8 +31,9 @@
 > `DokumenSertifikatScreen` untuk upload dokumen (`image_picker`/`file_picker`) & riwayat
 > kepemilikan; `AdminVerifikasiScreen`/`AdminLahanDetailScreen`/`AdminAlertScreen`/
 > `AdminEksporScreen` (flat di `screens/`, mengikuti pola `admin_dashboard_screen.dart`
-> yang sudah ada) untuk workflow verifikasi admin. Detail lengkap ada di
-> `docs/add-on-sertifikat.md`.
+> yang sudah ada) untuk workflow verifikasi admin. Spesifikasi bisnis lengkap (FR-S00–S33,
+> skema entity, workflow) ada di `docs/PRD.md` bagian 6.8 dan 9.2–9.5 — bukan lagi "add-on"
+> terpisah, sudah digabung sebagai fitur utama (13 Jul 2026).
 
 ---
 
