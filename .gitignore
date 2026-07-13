@@ -1,0 +1,37 @@
+# Backend
+backend/node_modules/
+backend/.env
+
+# Flutter
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/android/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+*.g.dart
+
+# Android signing (belum dipakai - antisipasi kalau nanti setup keystore rilis)
+mobile/android/key.properties
+*.jks
+*.keystore
+
+# Claude Code local state - jangan commit punya orang lain
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/scheduled_tasks.json
+.claude/routines/.state/
+.claude/worktrees/
+.claude/checkpoints/
+.claude/mailbox/
+.claude/agent-registry.json
+.claude/agent-memory-local
+.claude/first-run
+.claude/assistant-daemon-state.json
+
+# OS junk
+.DS_Store
+Thumbs.db
