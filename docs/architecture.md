@@ -454,7 +454,12 @@ create table public.ancak_pekerja (
 | `POST /api/price` | admin | Set harga TBS/kg (`harga_tbs`) baru |
 | `GET /api/price/today` | semua | Harga TBS/kg aktif hari ini |
 | `GET /api/price/history` | owner, admin | 30 harga TBS/kg terakhir |
-| `POST /api/chatbot/message` | owner, admin | Tanya AI chatbot (Gemini `gemini-2.5-flash`). Owner: context panen & harga TBS. Admin: context status sertifikat koperasi |
+| `POST /api/chatbot/message` | owner, admin | Tanya AI chatbot (Gemini `gemini-2.5-flash`). Owner: context panen & harga TBS + posisi koperasi. Admin: context status sertifikat koperasi |
+| `GET /api/admin/koperasi-stats` | admin | Agregasi produksi seluruh anggota: 4 kartu stat, top 5 kontributor, tren N bulan, anggota turun >30%. Cache 5 menit untuk rentang default. Query: `?periode=hari_ini\|minggu_ini\|bulan_ini`, `?start=&end=`, `?bulan_tren=3..12` |
+| `PUT /api/admin/koperasi-config` | admin | Set `monthly_shu_pool` untuk simulasi SHU bulan tertentu (`berlaku_bulan`) |
+| `GET /api/admin/anggota-detail/:pemilik_id` | admin | Detail read-only per lahan satu anggota + tren kontribusi 3 bulan |
+| `GET /api/admin/koperasi-ekspor` | admin | CSV laporan bulanan koperasi: produksi per anggota, kontribusi %, estimasi SHU |
+| `GET /api/pemilik/koperasi-summary` | owner | Posisi kontribusi Pemilik di koperasi (rank, vs rata-rata, estimasi SHU). Tidak pernah mengembalikan data anggota lain |
 
 ---
 
@@ -545,4 +550,26 @@ bool get perluPerhatianReplanting {
 > `docs/`). Endpoint mobile (`ApiService.sendChatMessage`) sudah diarahkan ke
 > `/api/chatbot/message`.
 
-Sistem prompt chatbot menyertakan ringkasan data panen pemilik (total bulanan, tren 3 bulan, info lahan) agar AI bisa menjawab pertanyaan spesifik seperti "Kapan panen Lahan B?" atau "Bulan apa panen saya paling tinggi tahun ini?".
+Sistem prompt chatbot menyertakan ringkasan data panen pemilik (total bulanan, tren 3 bulan, info lahan) agar AI bisa menjawab pertanyaan spesifik seperti "Kapan panen Lahan B?" atau "Bulan apa panen saya paling tinggi tahun ini?". Sejak PRD v2.2 (17 Jul 2026), prompt Pemilik juga menyertakan posisi koperasi (kontribusi %, rank, estimasi SHU) — lihat `getKoperasiContextForOwner()` di `chatbotController.js`.
+
+---
+
+## Dashboard Koperasi & Card Status Koperasi (PRD v2.2, 17 Jul 2026)
+
+Fitur ini menggeser peran Admin dari sekadar "PT yang set harga" menjadi "pengurus koperasi
+yang punya visibilitas kolektif" — dan memberi Pemilik rasa memiliki lewat perbandingan
+kontribusi antar anggota. Logika agregasi terpusat di `backend/js/koperasiHelper.js`:
+
+- `getBulanIniRange()` / `getShuPoolUntukBulan()` — rentang bulan berjalan & SHU pool aktif
+- `getProduksiPerAnggota(start, end)` — total kg & nilai jual per anggota dalam rentang tanggal
+- `getTrenProduksiKoperasi(n)` / `getTrenKontribusiAnggota(pemilikId, n)` — tren N bulan
+- `getAnggotaTurun(threshold)` — anggota yang produksinya turun >threshold% dari rata-rata
+  3 bulan sebelumnya (dipakai untuk badge alert FR-K05)
+
+Endpoint `/api/admin/koperasi-stats` di-cache in-memory 5 menit (module-level `let statsCache`
+di `adminKoperasiController.js`) HANYA untuk rentang default (bulan berjalan tanpa filter
+`periode`/`start`/`end`) — sesuai DC-09/NFR-08. Cache di-invalidate otomatis saat
+`PUT /koperasi-config` mengubah SHU pool.
+
+`GET /api/pemilik/koperasi-summary` sengaja tidak pernah mengirim daftar/detail anggota lain
+ke client — hanya angka turunan (rank, rata-rata agregat) — untuk menegakkan DC-07/FR-KP06.

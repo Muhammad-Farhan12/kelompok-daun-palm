@@ -113,6 +113,109 @@ Semua data real-time via Supabase. Mandor wajib bisa kerja offline.
 > `node backend/db/seed_agronomi_dummy.js` dari folder `backend/` — generate CSV ke
 > `backend/db/dummy/*.csv` DAN seed langsung ke Supabase (idempoten, aman diulang).
 > Belum ada UI Flutter untuk modul ini — baru backend + skema + data dummy.
+>
+> **(17 Jul 2026) Dashboard Koperasi (Admin) + Card Status Koperasi (Pemilik) — PRD v2.2**:
+> Admin sekarang punya visibilitas kolektif atas seluruh anggota koperasi (bukan lagi cuma
+> set harga/tarif seperti PT konvensional) — ini pergeseran dari sistem yang individual
+> ("Admin mengurus lahan per lahan") ke yang berorientasi kelompok ("Admin melihat & mengelola
+> koperasi sebagai satu kesatuan"). Tabel baru `koperasi_config` (MONTHLY_SHU_POOL per bulan) +
+> view `v_koperasi_stats_bulan_ini` di `backend/db/schema.sql` (v7) — jalankan
+> `backend/db/migration_007_koperasi.sql` di Supabase SQL Editor dulu. Logika agregasi
+> (produksi per anggota, tren bulanan, deteksi anggota turun produksi) ada di
+> `backend/js/koperasiHelper.js`, dipakai bareng oleh 3 tempat: `adminKoperasiController.js`
+> (`GET /api/admin/koperasi-stats` — cache in-memory 5 menit untuk rentang default bulan
+> berjalan, `PUT /api/admin/koperasi-config`, `GET /api/admin/anggota-detail/:pemilik_id`
+> read-only, `GET /api/admin/koperasi-ekspor` CSV), `pemilikKoperasiController.js`
+> (`GET /api/pemilik/koperasi-summary` — sengaja HANYA mengembalikan rank & rata-rata agregat,
+> tidak pernah data anggota lain, untuk jaga privasi), dan `chatbotController.js` (system
+> prompt Pemilik sekarang menyertakan posisi koperasi). Flutter:
+> `AdminKoperasiScreen` (`screens/admin_koperasi_screen.dart`, ditautkan dari section baru
+> "Koperasi" di `AdminDashboardScreen`) menampilkan 4 kartu statistik, top 5 kontributor,
+> grafik tren (fl_chart), alert anggota turun produksi, set SHU pool, filter periode, ekspor
+> CSV; `AdminAnggotaDetailScreen` untuk detail read-only per anggota; `StatusKoperasiCard`
+> (`widgets/status_koperasi_card.dart`) dipasang di `DashboardScreen` (dashboard Pemilik)
+> menampilkan kontribusi %, peringkat, estimasi SHU + disclaimer RAT, mini-tren 3 bulan, dan
+> pesan motivasi. Screen-screen baru ini memakai token `AppColors`/`AppTextStyles`/
+> `AppSpacing`/`AppRadius`/`AppStrings` (mengikuti pola `admin_ekspor_screen.dart`, BUKAN
+> pola lama `admin_dashboard_screen.dart`/`dashboard_screen.dart` yang masih hardcode warna
+> — keduanya dibiarkan apa adanya, di luar scope perubahan ini selain penambahan section/card
+> baru).
+>
+> **(17 Jul 2026) Fase 2.1 — Modul Manajemen Kemitraan Formal dieksekusi ke kode**, mengikuti
+> spesifikasi di `docs/PRD-fase2.md` §1 (v3.1). Skema baru: tabel `keanggotaan` (siklus hidup
+> pending→aktif→nonaktif/keluar, nomor anggota, kelas anggota) + `kontrak_keanggotaan`
+> (snapshot teks kontrak per persetujuan, e-signature sederhana checkbox+timestamp+device,
+> BUKAN PKI resmi) di `backend/db/schema.sql` (v8, idempoten — **belum dijalankan ke Supabase
+> sungguhan**, jalankan manual di SQL Editor). View `v_koperasi_stats_bulan_ini.total_anggota_aktif`
+> diubah basisnya dari `lahan.status_verifikasi='verified'` jadi `keanggotaan.status='aktif'`
+> (breaking change disengaja, `adminKoperasiController.js` cabang custom-range ikut disesuaikan).
+> Backend: `backend/js/kemitraanHelper.js` (generate nomor anggota `KOP-2026-0001`, template
+> kontrak — masih dihardcode satu versi karena manajemen versi template FR-M11 di luar scope
+> MVP), `adminKemitraanController.js` (list/detail/setujui/ubah status, mount `/api/admin`),
+> `pemilikKemitraanController.js` (profil keanggotaan, setujui/tolak kontrak, mount
+> `/api/pemilik`). `authController.js` `/register` sekarang otomatis bikin baris keanggotaan
+> `pending` (FR-M01, best-effort — gagal insert tidak menggagalkan registrasi, sama pola
+> dengan pengiriman OTP). Mobile: `AdminKemitraanScreen` + `AdminKemitraanDetailScreen`
+> (ditautkan dari section "Koperasi" di `AdminDashboardScreen`), `ProfilKeanggotaanScreen`
+> (ikon AppBar baru di `DashboardScreen` Pemilik) — ketiganya token-based mengikuti pola
+> `admin_koperasi_screen.dart`. **DC-12 dijaga**: status `pending` tidak menghalangi fitur
+> operasional apa pun, murni prasyarat modul keuangan koperasi di fase berikutnya.
+>
+> Sekalian dieksekusi FR-D12 (§2 `docs/PRD-fase2.md`, keputusan bisnis 17 Jul 2026): label
+> harga di UI Mandor/Pemilik/Admin direname dari "Harga TBS/kg" jadi **"Harga Dasar Koperasi"**
+> + tooltip edukasi (`upah_calc_card.dart`, `timbang_screen.dart`, `admin_dashboard_screen.dart`)
+> — kolom database `harga_tbs` sendiri TIDAK direname.
+>
+> **(17 Jul 2026) Fase 2.2, 2.3, 2.4 — seluruh sisa `docs/PRD-fase2.md` dieksekusi ke kode**
+> di sesi yang sama, menyambung langsung dari Fase 2.1 di atas. `backend/db/schema.sql` naik
+> sampai **v11** (v9 Distribusi PT, v10 SHU Final, v11 Saprotan) — **belum ada satupun dari
+> v8-v11 yang dijalankan ke Supabase live**, harus dijalankan manual & berurutan di SQL Editor
+> sebelum backend baru berfungsi (v11 py dependent ke v10 lewat FK `cicilan_pinjaman.shu_final_id_sumber → shu_final(id)`).
+>
+> **Fase 2.2 (Distribusi & Penjualan ke PT)**: tabel `invoice_pt`/`invoice_pt_detail`
+> (+ kolom tambahan `nilai_jual_dasar` snapshot, di luar skema asli PRD — untuk hitung
+> `margin_kolektif` tanpa re-join `sesi_panen`)/`pembayaran_pt`. Backend: `distribusiHelper.js`
+> (nomor invoice, upload PDF ke bucket **`invoice-pt`** — bucket ini harus dibuat manual di
+> Supabase Storage dashboard, belum ada script pembuatannya), `invoicePdfGenerator.js` (pakai
+> `pdfkit`, dependency baru — lihat `docs/tech-stack.md`), `adminDistribusiController.js` (buat
+> invoice dari sesi belum ditagih, generate PDF, kirim, catat pembayaran, batalkan,
+> rekonsiliasi, ekspor). `csvHelper.js` diekstrak dari duplikasi `adminKoperasiController.js`
+> supaya dipakai bareng 4 controller ekspor CSV.
+>
+> **Fase 2.3 (SHU Final & Simpanan)**: tabel `simpanan_anggota`/`shu_final` + kolom
+> `rasio_shu_dari_panen_persen`/`rasio_shu_dari_simpanan_persen` (default 60/40) di
+> `koperasi_config`. Backend: `shuHelper.js` (saldo simpanan, rasio, kontribusi panen/simpanan
+> per tahun buku), `adminShuController.js` (`POST /shu/hitung` = mesin utama tutup buku
+> tahunan: `total_shu_pool_tahunan` = `margin_kolektif` invoice **LUNAS** tahun itu dikurangi
+> biaya operasional input manual Admin — BUKAN `total_tagihan` mentah). `PUT
+> /api/admin/koperasi-config` (sudah ada sejak v2.2) diperluas terima rasio SHU opsional.
+>
+> **Fase 2.4 (Saprotan & Pinjaman)**: tabel `inventaris_saprotan`/`mutasi_saprotan`/
+> `pengajuan_pinjaman`/`cicilan_pinjaman`/`pembayaran_mandiri_pinjaman`. Backend:
+> `saprotanHelper.js` — 3 fungsi kunci: `buatJadwalCicilan` (bagi rata nilai pinjaman per tahun
+> buku), `potongCicilanDariShu` (FR-SAP12+FR-SAP19, dipanggil dari dalam
+> `adminShuController.js` `POST /shu/hitung` SETELAH baris `shu_final` tersimpan — inilah
+> titik sambung dua modul, kalau ubah salah satu cek yang lain), `alokasikanPembayaranMandiri`
+> (FR-SAP16/17, waterfall ke cicilan status≠lunas paling awal). Alur approve pinjaman
+> **saprotan** vs **modal_tunai** beda: saprotan disetujui+disalurkan+jadwal-cicilan dibuat
+> sekaligus dalam 1 endpoint (`POST /pinjaman/:id/setujui`), modal_tunai baru disetujui dulu
+> (tanpa jadwal cicilan), penyaluran+jadwal-cicilan menyusul lewat endpoint terpisah
+> (`POST /pinjaman/:id/salurkan`) — jangan disamakan alurnya kalau nambah fitur di sini.
+>
+> Mobile Fase 2.2-2.4: 11 screen baru (`admin_distribusi_screen`, `admin_buat_invoice_screen`,
+> `admin_invoice_detail_screen`, `admin_simpanan_screen`, `admin_shu_screen`,
+> `simpanan_saya_screen`, `shu_saya_screen`, `admin_saprotan_screen`, `admin_pinjaman_screen`,
+> `admin_pinjaman_detail_screen`, `ajukan_pinjaman_screen`, `pinjaman_saya_screen`,
+> `pinjaman_detail_screen` — 13 sebenarnya), semua token-based. Dashboard Pemilik AppBar sudah
+> penuh (5 ikon) jadi 3 layar baru (Simpanan/SHU/Pinjaman Saya) digabung ke satu
+> `PopupMenuButton` "Keuangan Koperasi" alih-alih nambah ikon satu-satu — perhatikan ini kalau
+> mau nambah entry point Pemilik lagi, section admin_dashboard_screen "Koperasi" juga sudah
+> lumayan panjang (6 tombol).
+>
+> **Verifikasi**: `node -c` bersih untuk seluruh `backend/js/*.js`, `dart analyze lib` bersih
+> (cuma 1 warning deprecation lama tak terkait). **Belum ada testing end-to-end** terhadap
+> Supabase live sama sekali untuk keempat modul Fase 2 — migrasi belum dijalankan, jadi belum
+> ada satupun endpoint modul 2.1-2.4 yang benar-benar dicoba jalan.
 
 ---
 

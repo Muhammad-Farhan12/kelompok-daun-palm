@@ -107,7 +107,8 @@ dev_dependencies:
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
-    "nodemailer": "^9.0.3"
+    "nodemailer": "^9.0.3",
+    "pdfkit": "^0.15.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.0"
@@ -124,6 +125,14 @@ dev_dependencies:
 > Gmail pengirim) dan `GMAIL_APP_PASSWORD` (App Password, bukan password akun biasa) di
 > `backend/.env`. PIN disimpan ter-hash (bcrypt) di tabel `email_otps`, berlaku 10 menit,
 > maksimal 5 percobaan salah, cooldown kirim ulang 60 detik.
+>
+> **Catatan (17 Jul 2026)**: `pdfkit` ditambahkan untuk generate PDF invoice ke PT (Fase 2.2,
+> `docs/PRD-fase2.md` §2.3 FR-D05, menjawab pertanyaan terbuka §5.7). Dipilih dibanding
+> `puppeteer` karena pure JS (tidak butuh headless Chromium — jauh lebih ringan untuk hosting
+> backend yang constrained) dan dibanding `pdf-lib` karena API-nya lebih langsung untuk
+> generate dokumen baru dari nol (bukan edit PDF existing). PDF di-generate sebagai buffer,
+> diupload ke Supabase Storage bucket `invoice-pt` (pola sama dengan `dokumen-sertifikat` di
+> `storageService.js`), path disimpan di `invoice_pt.file_pdf_url`.
 
 ### Dilarang Ditambahkan Tanpa Persetujuan Tim
 - `get` / GetX — sudah pakai Provider, jangan mix
