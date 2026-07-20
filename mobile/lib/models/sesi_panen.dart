@@ -81,5 +81,9 @@ class SesiPanen {
     'tara_kg': taraKg,
     'session_date': sessionDate,
     'ancak': ancak.map((a) => a.toApiJson()).toList(),
+    // Dikirim ke backend sebagai kunci idempotensi (client_local_id) — supaya
+    // pengiriman ganda (mis. retry jaringan, race condition sync) tidak membuat
+    // sesi_panen dobel di server. Lihat harvestController.js simpanSesiPanen().
+    'client_local_id': localId,
   };
 }

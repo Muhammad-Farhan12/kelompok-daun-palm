@@ -264,4 +264,288 @@ class ApiService {
     if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException('Gagal mengambil data ekspor', res.statusCode);
     return res.body;
   }
+
+  // ── Koperasi: Dashboard Admin ─────────────────────────────────────────
+  static Future<Map<String, dynamic>> getKoperasiStats({
+    String? periode,
+    String? start,
+    String? end,
+    int? bulanTren,
+  }) async {
+    final params = <String, String>{
+      if (periode != null) 'periode': periode,
+      if (start != null) 'start': start,
+      if (end != null) 'end': end,
+      if (bulanTren != null) 'bulan_tren': '$bulanTren',
+    };
+    final query = params.isEmpty ? '' : '?${params.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    return await _get('/api/admin/koperasi-stats$query') as Map<String, dynamic>;
+  }
+
+  static Future<dynamic> setKoperasiConfig({
+    required double monthlyShuPool,
+    required String berlakuBulan,
+    String? catatan,
+  }) =>
+      _post('/api/admin/koperasi-config', {
+        'monthly_shu_pool': monthlyShuPool,
+        'berlaku_bulan': berlakuBulan,
+        if (catatan != null && catatan.isNotEmpty) 'catatan': catatan,
+      });
+
+  static Future<Map<String, dynamic>> getAnggotaDetail(int pemilikId) async =>
+      await _get('/api/admin/anggota-detail/$pemilikId') as Map<String, dynamic>;
+
+  static Future<String> getKoperasiEksporCsv() async {
+    final res = await http.get(Uri.parse('$kBaseUrl/api/admin/koperasi-ekspor'), headers: await _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException('Gagal mengambil laporan koperasi', res.statusCode);
+    return res.body;
+  }
+
+  // ── Koperasi: Card Status (Pemilik) ───────────────────────────────────
+  static Future<Map<String, dynamic>> getKoperasiSummary() async =>
+      await _get('/api/pemilik/koperasi-summary') as Map<String, dynamic>;
+
+  // ── Kemitraan: Admin (Fase 2.1) ────────────────────────────────────────
+  static Future<List<dynamic>> getKemitraanList({String? status, String? search}) async {
+    final params = <String, String>{
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (search != null && search.isNotEmpty) 'search': search,
+    };
+    final query = params.isEmpty ? '' : '?${params.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    return await _get('/api/admin/kemitraan$query');
+  }
+
+  static Future<Map<String, dynamic>> getKemitraanDetail(int pemilikId) async =>
+      await _get('/api/admin/kemitraan/$pemilikId') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> setujuiKemitraan(int pemilikId) async =>
+      await _post('/api/admin/kemitraan/$pemilikId/setujui', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> ubahStatusKemitraan(
+    int pemilikId, {
+    String? status,
+    String? alasanKeluar,
+    String? catatanAdmin,
+    String? kelasAnggota,
+  }) async =>
+      await _patch('/api/admin/kemitraan/$pemilikId/status', {
+        if (status != null) 'status': status,
+        if (alasanKeluar != null) 'alasan_keluar': alasanKeluar,
+        if (catatanAdmin != null) 'catatan_admin': catatanAdmin,
+        if (kelasAnggota != null) 'kelas_anggota': kelasAnggota,
+      }) as Map<String, dynamic>;
+
+  // ── Kemitraan: Pemilik (Fase 2.1) ──────────────────────────────────────
+  static Future<Map<String, dynamic>> getKeanggotaanSaya() async =>
+      await _get('/api/pemilik/keanggotaan') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> setujuiKontrakKeanggotaan(int kontrakId) async =>
+      await _post('/api/pemilik/keanggotaan/kontrak/$kontrakId/setujui', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> tolakKontrakKeanggotaan(int kontrakId) async =>
+      await _post('/api/pemilik/keanggotaan/kontrak/$kontrakId/tolak', {}) as Map<String, dynamic>;
+
+  // ── Distribusi & Penjualan ke PT (Fase 2.2) ────────────────────────────
+  static Future<Map<String, dynamic>> getSesiBelumDitagih({required String start, required String end}) async =>
+      await _get('/api/admin/distribusi/sesi-belum-ditagih?start=$start&end=$end') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> buatInvoice({
+    required String periodeMulai,
+    required String periodeSelesai,
+    required double hargaPerKg,
+    required List<int> sesiIds,
+  }) async =>
+      await _post('/api/admin/distribusi/invoice', {
+        'periode_mulai': periodeMulai,
+        'periode_selesai': periodeSelesai,
+        'harga_per_kg': hargaPerKg,
+        'sesi_ids': sesiIds,
+      }) as Map<String, dynamic>;
+
+  static Future<List<dynamic>> getInvoiceList({String? status}) async =>
+      await _get('/api/admin/distribusi/invoice${status != null ? '?status=$status' : ''}');
+
+  static Future<Map<String, dynamic>> getInvoiceDetail(int invoiceId) async =>
+      await _get('/api/admin/distribusi/invoice/$invoiceId') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> generateInvoicePdf(int invoiceId) async =>
+      await _post('/api/admin/distribusi/invoice/$invoiceId/pdf', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> tandaiInvoiceTerkirim(int invoiceId) async =>
+      await _post('/api/admin/distribusi/invoice/$invoiceId/kirim', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> catatPembayaranPt(
+    int invoiceId, {
+    required double jumlahDibayar,
+    required String tanggalBayar,
+    String? metode,
+    String? catatan,
+  }) async =>
+      await _post('/api/admin/distribusi/invoice/$invoiceId/pembayaran', {
+        'jumlah_dibayar': jumlahDibayar,
+        'tanggal_bayar': tanggalBayar,
+        if (metode != null) 'metode': metode,
+        if (catatan != null) 'catatan': catatan,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> batalkanInvoice(int invoiceId) async =>
+      await _post('/api/admin/distribusi/invoice/$invoiceId/batalkan', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> getRekonsiliasi({int? tahun}) async =>
+      await _get('/api/admin/distribusi/rekonsiliasi${tahun != null ? '?tahun=$tahun' : ''}') as Map<String, dynamic>;
+
+  static Future<String> getDistribusiEksporCsv({String? start, String? end}) async {
+    final params = <String, String>{
+      if (start != null) 'start': start,
+      if (end != null) 'end': end,
+    };
+    final query = params.isEmpty ? '' : '?${params.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    final res = await http.get(Uri.parse('$kBaseUrl/api/admin/distribusi/ekspor$query'), headers: await _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException('Gagal mengambil laporan invoice', res.statusCode);
+    return res.body;
+  }
+
+  // ── Simpanan & SHU Final: Admin (Fase 2.3) ─────────────────────────────
+  static Future<Map<String, dynamic>> catatSimpanan({
+    required int pemilikId,
+    required String jenis,
+    required String tipeTransaksi,
+    required double jumlah,
+    required String tanggal,
+    String? keterangan,
+  }) async =>
+      await _post('/api/admin/simpanan', {
+        'pemilik_id': pemilikId,
+        'jenis': jenis,
+        'tipe_transaksi': tipeTransaksi,
+        'jumlah': jumlah,
+        'tanggal': tanggal,
+        if (keterangan != null) 'keterangan': keterangan,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> getSimpananAnggota(int pemilikId) async =>
+      await _get('/api/admin/simpanan/$pemilikId') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> hitungShu({required int tahunBuku, double? biayaOperasional}) async =>
+      await _post('/api/admin/shu/hitung', {
+        'tahun_buku': tahunBuku,
+        if (biayaOperasional != null) 'biaya_operasional': biayaOperasional,
+      }) as Map<String, dynamic>;
+
+  static Future<List<dynamic>> getShuList({int? tahunBuku}) async =>
+      await _get('/api/admin/shu${tahunBuku != null ? '?tahun_buku=$tahunBuku' : ''}');
+
+  static Future<Map<String, dynamic>> koreksiShu(
+    int id, {
+    double? shuDariPanen,
+    double? shuDariSimpanan,
+    required String catatanKoreksi,
+  }) async =>
+      await _patch('/api/admin/shu/$id', {
+        if (shuDariPanen != null) 'shu_dari_panen': shuDariPanen,
+        if (shuDariSimpanan != null) 'shu_dari_simpanan': shuDariSimpanan,
+        'catatan_koreksi': catatanKoreksi,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> sahkanShu(int tahunBuku) async =>
+      await _post('/api/admin/shu/sahkan', {'tahun_buku': tahunBuku}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> tandaiShuDibayar(int id) async =>
+      await _post('/api/admin/shu/$id/bayar', {}) as Map<String, dynamic>;
+
+  static Future<String> getShuEksporCsv(int tahunBuku) async {
+    final res = await http.get(Uri.parse('$kBaseUrl/api/admin/shu/ekspor?tahun_buku=$tahunBuku'), headers: await _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException('Gagal mengambil laporan SHU', res.statusCode);
+    return res.body;
+  }
+
+  // ── Simpanan & SHU: Pemilik (Fase 2.3) ─────────────────────────────────
+  static Future<Map<String, dynamic>> getSimpananSaya() async =>
+      await _get('/api/pemilik/simpanan') as Map<String, dynamic>;
+
+  static Future<List<dynamic>> getShuSaya() async => await _get('/api/pemilik/shu');
+
+  // ── Saprotan & Pinjaman: Admin (Fase 2.4) ──────────────────────────────
+  static Future<List<dynamic>> getSaprotanList() async => await _get('/api/admin/saprotan');
+
+  static Future<Map<String, dynamic>> tambahItemSaprotan({
+    required String namaItem,
+    required String kategori,
+    required String satuan,
+    required double hargaPerSatuan,
+    double? stokMinimumAlert,
+  }) async =>
+      await _post('/api/admin/saprotan', {
+        'nama_item': namaItem,
+        'kategori': kategori,
+        'satuan': satuan,
+        'harga_per_satuan': hargaPerSatuan,
+        if (stokMinimumAlert != null) 'stok_minimum_alert': stokMinimumAlert,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> restockSaprotan(int itemId, {required double jumlah}) async =>
+      await _post('/api/admin/saprotan/$itemId/restock', {'jumlah': jumlah}) as Map<String, dynamic>;
+
+  static Future<List<dynamic>> getPinjamanList({String? status}) async =>
+      await _get('/api/admin/pinjaman${status != null ? '?status=$status' : ''}');
+
+  static Future<Map<String, dynamic>> getPinjamanDetailAdmin(int id) async =>
+      await _get('/api/admin/pinjaman/$id') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> setujuiPinjaman(int id, {required int jumlahCicilan, String? catatanAdmin}) async =>
+      await _post('/api/admin/pinjaman/$id/setujui', {
+        'jumlah_cicilan': jumlahCicilan,
+        if (catatanAdmin != null) 'catatan_admin': catatanAdmin,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> tolakPinjaman(int id, {String? catatanAdmin}) async =>
+      await _post('/api/admin/pinjaman/$id/tolak', {
+        if (catatanAdmin != null) 'catatan_admin': catatanAdmin,
+      }) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> salurkanPinjaman(int id) async =>
+      await _post('/api/admin/pinjaman/$id/salurkan', {}) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> tandaiPinjamanMacet(int id) async =>
+      await _post('/api/admin/pinjaman/$id/macet', {}) as Map<String, dynamic>;
+
+  static Future<String> getPinjamanEksporCsv() async {
+    final res = await http.get(Uri.parse('$kBaseUrl/api/admin/pinjaman/ekspor'), headers: await _headers());
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException('Gagal mengambil laporan pinjaman', res.statusCode);
+    return res.body;
+  }
+
+  // ── Saprotan & Pinjaman: Pemilik (Fase 2.4) ────────────────────────────
+  static Future<List<dynamic>> getSaprotanSaya() async => await _get('/api/pemilik/saprotan');
+
+  static Future<Map<String, dynamic>> ajukanPinjaman({
+    required String jenis,
+    int? itemId,
+    required double jumlahDiminta,
+    String? tujuan,
+  }) async =>
+      await _post('/api/pemilik/pinjaman', {
+        'jenis': jenis,
+        if (itemId != null) 'item_id': itemId,
+        'jumlah_diminta': jumlahDiminta,
+        if (tujuan != null) 'tujuan': tujuan,
+      }) as Map<String, dynamic>;
+
+  static Future<List<dynamic>> getPinjamanSaya() async => await _get('/api/pemilik/pinjaman');
+
+  static Future<Map<String, dynamic>> getPinjamanDetailSaya(int id) async =>
+      await _get('/api/pemilik/pinjaman/$id') as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> bayarCicilanMandiri(
+    int pinjamanId, {
+    required double jumlah,
+    required String tanggal,
+    String? keterangan,
+  }) async =>
+      await _post('/api/pemilik/pinjaman/$pinjamanId/bayar-mandiri', {
+        'jumlah': jumlah,
+        'tanggal': tanggal,
+        if (keterangan != null) 'keterangan': keterangan,
+      }) as Map<String, dynamic>;
 }

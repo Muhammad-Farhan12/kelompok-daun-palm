@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import '../core/constants/app_colors.dart';
+import '../core/constants/app_radius.dart';
+import '../core/constants/app_spacing.dart';
+import '../core/constants/app_strings.dart';
+import '../core/constants/app_text_styles.dart';
 import '../models/period_bucket.dart';
 import '../services/api_service.dart';
 import '../utils/chart_period.dart';
@@ -66,33 +71,36 @@ class _DashboardChartTabsState extends State<DashboardChartTabs>
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: Colors.grey[300]!),
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Column(
         children: [
           TabBar(
             controller: _tabController,
-            labelColor: const Color(0xFF2E7D32),
-            unselectedLabelColor: Colors.grey,
-            indicatorColor: const Color(0xFF2E7D32),
+            labelColor: AppColors.primary,
+            unselectedLabelColor: AppColors.textTertiary,
+            indicatorColor: AppColors.primary,
+            labelStyle: AppTextStyles.labelLarge,
+            unselectedLabelStyle: AppTextStyles.labelLarge,
             tabs: const [
-              Tab(text: 'Harga'),
-              Tab(text: 'Hasil Panen'),
+              Tab(text: AppStrings.tabGrafikHarga),
+              Tab(text: AppStrings.tabGrafikHasilPanen),
             ],
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md, vertical: AppSpacing.sm),
             child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
               children: ChartPeriod.values.map((p) {
                 final selected = p == _period;
                 return ChoiceChip(
-                  label: Text(p.label, style: const TextStyle(fontSize: 12)),
+                  label: Text(p.label, style: AppTextStyles.labelMedium),
                   selected: selected,
-                  selectedColor: Colors.green[100],
+                  selectedColor: AppColors.primarySurface,
                   onSelected: (_) => _onPeriodChanged(p),
                 );
               }).toList(),
@@ -101,15 +109,17 @@ class _DashboardChartTabsState extends State<DashboardChartTabs>
           SizedBox(
             height: 260,
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: Color(0xFF2E7D32)))
+                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
                 : _error != null
                     ? Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-                            const SizedBox(height: 8),
-                            TextButton(onPressed: _loadData, child: const Text('Coba Lagi')),
+                            Text(_error!,
+                                style: AppTextStyles.bodySmall.copyWith(color: AppColors.danger)),
+                            const SizedBox(height: AppSpacing.sm),
+                            TextButton(
+                                onPressed: _loadData, child: Text(AppStrings.btnCobaLagi)),
                           ],
                         ),
                       )
@@ -117,11 +127,13 @@ class _DashboardChartTabsState extends State<DashboardChartTabs>
                         controller: _tabController,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+                            padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.sm, AppSpacing.sm, AppSpacing.sm, AppSpacing.lg),
                             child: HargaBucketChart(buckets: _hargaBuckets),
                           ),
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+                            padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.sm, AppSpacing.sm, AppSpacing.sm, AppSpacing.lg),
                             child: PanenChart(buckets: _panenBuckets),
                           ),
                         ],

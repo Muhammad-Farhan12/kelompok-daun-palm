@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/constants/app_strings.dart';
 import '../models/sesi_panen.dart';
 
 class UpahCalcCard extends StatelessWidget {
@@ -39,7 +40,7 @@ class UpahCalcCard extends StatelessWidget {
           const Text('Kalkulasi', style: TextStyle(fontWeight: FontWeight.bold)),
           const Divider(),
           _Row(label: 'Berat Neto', value: '${netoKg.toStringAsFixed(1)} kg'),
-          _Row(label: 'Harga TBS/kg', value: 'Rp ${hargaPerKg.toStringAsFixed(0)}'),
+          _Row(label: AppStrings.labelHargaDasarKoperasi, value: 'Rp ${hargaPerKg.toStringAsFixed(0)}'),
           _Row(label: 'Nilai Jual', value: 'Rp ${nilaiJual.toStringAsFixed(0)}', bold: true),
           const Divider(),
           _Row(label: 'Total Luas Ancak', value: '${totalLuasHa.toStringAsFixed(2)} ha'),

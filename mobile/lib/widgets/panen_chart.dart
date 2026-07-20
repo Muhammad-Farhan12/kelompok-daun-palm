@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../core/constants/app_colors.dart';
+import '../core/constants/app_radius.dart';
+import '../core/constants/app_spacing.dart';
+import '../core/constants/app_strings.dart';
+import '../core/constants/app_text_styles.dart';
 import '../models/period_bucket.dart';
 
 class PanenChart extends StatelessWidget {
@@ -10,9 +15,12 @@ class PanenChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasData = buckets.any((b) => b.totalBeratBersihKg > 0);
     if (buckets.isEmpty || !hasData) {
-      return const SizedBox(
+      return SizedBox(
         height: 220,
-        child: Center(child: Text('Belum ada data panen', style: TextStyle(color: Colors.grey))),
+        child: Center(
+          child: Text(AppStrings.belumAdaDataPanen,
+              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textTertiary)),
+        ),
       );
     }
 
@@ -31,7 +39,7 @@ class PanenChart extends StatelessWidget {
                 showTitles: true,
                 reservedSize: 50,
                 getTitlesWidget: (v, _) =>
-                    Text('${v.toInt()}', style: const TextStyle(fontSize: 10)),
+                    Text('${v.toInt()}', style: AppTextStyles.caption),
               ),
             ),
             bottomTitles: AxisTitles(
@@ -42,9 +50,9 @@ class PanenChart extends StatelessWidget {
                   final i = v.toInt();
                   if (i < 0 || i >= buckets.length) return const SizedBox.shrink();
                   return Padding(
-                    padding: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
                     child: Text(buckets[i].label,
-                        style: const TextStyle(fontSize: 9), textAlign: TextAlign.center),
+                        style: AppTextStyles.caption, textAlign: TextAlign.center),
                   );
                 },
               ),
@@ -58,9 +66,9 @@ class PanenChart extends StatelessWidget {
               barRods: [
                 BarChartRodData(
                   toY: e.value.totalBeratBersihKg,
-                  color: const Color(0xFF2E7D32),
+                  color: AppColors.chartGreen,
                   width: 14,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(AppRadius.badge),
                 ),
               ],
             );

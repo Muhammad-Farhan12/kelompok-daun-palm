@@ -1,15 +1,32 @@
 import 'package:flutter/material.dart';
+import '../core/constants/app_colors.dart';
+import '../core/constants/app_radius.dart';
+import '../core/constants/app_spacing.dart';
+import '../core/constants/app_strings.dart';
+import '../core/constants/app_text_styles.dart';
 import '../models/pekerja.dart';
 import '../models/sesi_panen.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../widgets/nav_menu_card.dart';
 import '../widgets/verify_email_banner.dart';
 import 'admin_alert_screen.dart';
+import 'admin_distribusi_screen.dart';
 import 'admin_ekspor_screen.dart';
+import 'admin_kemitraan_screen.dart';
+import 'admin_koperasi_screen.dart';
+import 'admin_pinjaman_screen.dart';
+import 'admin_saprotan_screen.dart';
+import 'admin_shu_screen.dart';
+import 'admin_simpanan_screen.dart';
 import 'admin_verifikasi_screen.dart';
 import 'change_password_screen.dart';
 import 'role_select_screen.dart';
 
+// Dashboard Admin — direstrukturisasi jadi 3 tab utama (17 Jul 2026): Operasional
+// (harga/tarif/input historis), Sertifikat, Koperasi (semua modul Fase 2.1-2.4)
+// menggantikan tumpukan panjang OutlinedButton. Nama "PT" dihapus dari judul —
+// sekarang murni "Admin" (lihat juga role_select_screen.dart & login_screen.dart).
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
 
@@ -108,11 +125,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _submitHarga() async {
     final harga = double.tryParse(_hargaCtrl.text);
-    if (harga == null || harga <= 0) return _showSnack('Isi harga TBS/kg yang valid');
+    if (harga == null || harga <= 0) return _showSnack('Isi ${AppStrings.labelHargaDasarKoperasi} yang valid');
     setState(() { _hargaLoading = true; });
     try {
       await ApiService.setHargaTbs(hargaPerKg: harga, berlakuDari: _fmt(_hargaTanggal));
-      _showSnack('Harga TBS berhasil diset');
+      _showSnack('${AppStrings.labelHargaDasarKoperasi} berhasil diset');
       _hargaCtrl.clear();
     } on ApiException catch (e) {
       _showSnack('Gagal: ${e.message}');
@@ -191,6 +208,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  void _push(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+
   @override
   void dispose() {
     _hargaCtrl.dispose();
@@ -204,239 +223,333 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF37474F);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Admin / PT'),
-        backgroundColor: accent,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.password),
-            tooltip: 'Ganti Password',
-            onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () async {
-              await AuthService.logout();
-              if (!mounted) return;
-              Navigator.pushReplacement(
-                  context, MaterialPageRoute(builder: (_) => const RoleSelectScreen()));
-            },
-          ),
-        ],
-      ),
-      body: _loadingLahan
-          ? const Center(child: CircularProgressIndicator(color: accent))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: Text('Admin', style: AppTextStyles.headingLarge.copyWith(color: AppColors.textOnPrimary)),
+          backgroundColor: AppColors.primary,
+          foregroundColor: AppColors.textOnPrimary,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.password),
+              tooltip: 'Ganti Password',
+              onPressed: () => _push(const ChangePasswordScreen()),
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout),
+              onPressed: () async {
+                await AuthService.logout();
+                if (!mounted) return;
+                Navigator.pushReplacement(
+                    context, MaterialPageRoute(builder: (_) => const RoleSelectScreen()));
+              },
+            ),
+          ],
+        ),
+        body: _loadingLahan
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+            : Column(
                 children: [
                   if (_emailVerified == false)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.fromLTRB(AppSpacing.screenH, AppSpacing.sm, AppSpacing.screenH, 0),
                       child: VerifyEmailBanner(
                         emailVerified: false,
                         onVerified: () => setState(() { _emailVerified = true; }),
                       ),
                     ),
-                  _sectionCard(
-                    title: 'Set Harga TBS/kg',
-                    children: [
-                      TextField(
-                        controller: _hargaCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Harga per kg', border: OutlineInputBorder(), prefixText: 'Rp '),
-                      ),
-                      const SizedBox(height: 12),
-                      _dateRow('Berlaku dari', _hargaTanggal, (d) => setState(() { _hargaTanggal = d; })),
-                      const SizedBox(height: 12),
-                      _submitButton('Simpan Harga', _hargaLoading, _submitHarga, accent),
-                    ],
+                  Container(
+                    margin: const EdgeInsets.all(AppSpacing.screenH),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
+                    ),
+                    child: TabBar(
+                      labelColor: AppColors.primary,
+                      unselectedLabelColor: AppColors.textTertiary,
+                      indicatorColor: AppColors.primary,
+                      labelStyle: AppTextStyles.labelLarge,
+                      unselectedLabelStyle: AppTextStyles.labelMedium,
+                      tabs: [
+                        Tab(text: AppStrings.tabOperasional),
+                        Tab(text: AppStrings.tabSertifikat),
+                        Tab(text: AppStrings.tabKoperasi),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 20),
-                  _sectionCard(
-                    title: 'Sertifikat Tanah',
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => const AdminVerifikasiScreen())),
-                        icon: const Icon(Icons.fact_check),
-                        label: const Text('Verifikasi Sertifikat'),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => const AdminAlertScreen())),
-                        icon: const Icon(Icons.warning_amber),
-                        label: const Text('Alert Sertifikat'),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => const AdminEksporScreen())),
-                        icon: const Icon(Icons.file_download),
-                        label: const Text('Ekspor Program (Kredit Bank/PSR)'),
-                      ),
-                    ],
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        _buildOperasionalTab(),
+                        _buildSertifikatTab(),
+                        _buildKoperasiTab(),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 20),
-                  _sectionCard(
-                    title: 'Set Tarif Borongan/ha',
-                    children: [
-                      DropdownButtonFormField<Map<String, dynamic>?>(
-                        initialValue: _tarifLahan,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                            labelText: 'Lahan (kosongkan = global/semua lahan)', border: OutlineInputBorder()),
-                        items: [
-                          const DropdownMenuItem(value: null, child: Text('Global (semua lahan)')),
-                          ..._lahanList.map((l) => DropdownMenuItem(
-                                value: l as Map<String, dynamic>,
-                                child: Text('${l['nama']} (${l['pemilik']?['username'] ?? '-'})'),
-                              )),
-                        ],
-                        onChanged: (v) => setState(() { _tarifLahan = v; }),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _tarifPekerjaCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Tarif Pekerja/ha', border: OutlineInputBorder(), prefixText: 'Rp '),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _tarifMandorCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Tarif Mandor/ha', border: OutlineInputBorder(), prefixText: 'Rp '),
-                      ),
-                      const SizedBox(height: 12),
-                      _dateRow('Berlaku dari', _tarifTanggal, (d) => setState(() { _tarifTanggal = d; })),
-                      const SizedBox(height: 12),
-                      _submitButton('Simpan Tarif', _tarifLoading, _submitTarif, accent),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  _sectionCard(
-                    title: 'Input Data Historis (testing)',
-                    children: [
-                      DropdownButtonFormField<Map<String, dynamic>>(
-                        initialValue: _historisLahan,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Lahan', border: OutlineInputBorder()),
-                        items: _lahanList
-                            .map((l) => DropdownMenuItem(
-                                  value: l as Map<String, dynamic>,
-                                  child: Text('${l['nama']} (${l['pemilik']?['username'] ?? '-'})'),
-                                ))
-                            .toList(),
-                        onChanged: _onHistorisLahanChanged,
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<Map<String, dynamic>>(
-                        initialValue: _historisMandor,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Mandor', border: OutlineInputBorder()),
-                        items: _mandorList
-                            .map((m) => DropdownMenuItem(
-                                  value: m as Map<String, dynamic>,
-                                  child: Text(m['full_name'] ?? m['username'] ?? '-'),
-                                ))
-                            .toList(),
-                        onChanged: (v) => setState(() { _historisMandor = v; }),
-                      ),
-                      const SizedBox(height: 12),
-                      _dateRow('Tanggal panen', _historisTanggal, (d) => setState(() { _historisTanggal = d; })),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _brutoCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Berat Bruto', border: OutlineInputBorder(), suffixText: 'kg'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _taraCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Berat Tara', border: OutlineInputBorder(), suffixText: 'kg'),
-                      ),
-                      const SizedBox(height: 12),
-                      ..._ancakInputs.asMap().entries.map((entry) {
-                        final i = entry.key;
-                        final a = entry.value;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: DropdownButtonFormField<Pekerja>(
-                                  initialValue: a.pekerja,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(labelText: 'Pekerja', border: OutlineInputBorder()),
-                                  items: _pekerjaList
-                                      .map((p) => DropdownMenuItem(value: p, child: Text(p.fullName)))
-                                      .toList(),
-                                  onChanged: (p) => setState(() { a.pekerja = p; }),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                flex: 2,
-                                child: TextField(
-                                  controller: a.porsiCtrl,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: const InputDecoration(
-                                      labelText: 'Porsi', border: OutlineInputBorder(), suffixText: 'ha'),
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
-                                onPressed: () => setState(() {
-                                  _ancakInputs.removeAt(i).porsiCtrl.dispose();
-                                }),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                      OutlinedButton.icon(
-                        onPressed: _pekerjaList.isEmpty ? null : () => setState(() { _ancakInputs.add(_AncakInput()); }),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Tambah Pekerja'),
-                      ),
-                      const SizedBox(height: 12),
-                      _submitButton('Simpan Data Historis', _historisLoading, _submitHistoris, accent),
-                    ],
-                  ),
-                  const SizedBox(height: 32),
                 ],
               ),
-            ),
+      ),
+    );
+  }
+
+  Widget _buildOperasionalTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.screenH, 0, AppSpacing.screenH, AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionCard(
+            title: 'Set ${AppStrings.labelHargaDasarKoperasi}',
+            children: [
+              TextField(
+                controller: _hargaCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                    labelText: AppStrings.labelHargaDasarKoperasi, border: const OutlineInputBorder(), prefixText: 'Rp '),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _dateRow('Berlaku dari', _hargaTanggal, (d) => setState(() { _hargaTanggal = d; })),
+              const SizedBox(height: AppSpacing.md),
+              _submitButton('Simpan Harga', _hargaLoading, _submitHarga),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _sectionCard(
+            title: 'Set Tarif Borongan/ha',
+            children: [
+              DropdownButtonFormField<Map<String, dynamic>?>(
+                initialValue: _tarifLahan,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Lahan (kosongkan = global/semua lahan)', border: OutlineInputBorder()),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('Global (semua lahan)')),
+                  ..._lahanList.map((l) => DropdownMenuItem(
+                        value: l as Map<String, dynamic>,
+                        child: Text('${l['nama']} (${l['pemilik']?['username'] ?? '-'})'),
+                      )),
+                ],
+                onChanged: (v) => setState(() { _tarifLahan = v; }),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _tarifPekerjaCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Tarif Pekerja/ha', border: OutlineInputBorder(), prefixText: 'Rp '),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _tarifMandorCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Tarif Mandor/ha', border: OutlineInputBorder(), prefixText: 'Rp '),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _dateRow('Berlaku dari', _tarifTanggal, (d) => setState(() { _tarifTanggal = d; })),
+              const SizedBox(height: AppSpacing.md),
+              _submitButton('Simpan Tarif', _tarifLoading, _submitTarif),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _sectionCard(
+            title: 'Input Data Historis (testing)',
+            children: [
+              DropdownButtonFormField<Map<String, dynamic>>(
+                initialValue: _historisLahan,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Lahan', border: OutlineInputBorder()),
+                items: _lahanList
+                    .map((l) => DropdownMenuItem(
+                          value: l as Map<String, dynamic>,
+                          child: Text('${l['nama']} (${l['pemilik']?['username'] ?? '-'})'),
+                        ))
+                    .toList(),
+                onChanged: _onHistorisLahanChanged,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              DropdownButtonFormField<Map<String, dynamic>>(
+                initialValue: _historisMandor,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Mandor', border: OutlineInputBorder()),
+                items: _mandorList
+                    .map((m) => DropdownMenuItem(
+                          value: m as Map<String, dynamic>,
+                          child: Text(m['full_name'] ?? m['username'] ?? '-'),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() { _historisMandor = v; }),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _dateRow('Tanggal panen', _historisTanggal, (d) => setState(() { _historisTanggal = d; })),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _brutoCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Berat Bruto', border: OutlineInputBorder(), suffixText: 'kg'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _taraCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Berat Tara', border: OutlineInputBorder(), suffixText: 'kg'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ..._ancakInputs.asMap().entries.map((entry) {
+                final i = entry.key;
+                final a = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: DropdownButtonFormField<Pekerja>(
+                          initialValue: a.pekerja,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Pekerja', border: OutlineInputBorder()),
+                          items: _pekerjaList
+                              .map((p) => DropdownMenuItem(value: p, child: Text(p.fullName)))
+                              .toList(),
+                          onChanged: (p) => setState(() { a.pekerja = p; }),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: a.porsiCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Porsi', border: OutlineInputBorder(), suffixText: 'ha'),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.remove_circle_outline, color: AppColors.danger),
+                        onPressed: () => setState(() {
+                          _ancakInputs.removeAt(i).porsiCtrl.dispose();
+                        }),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              OutlinedButton.icon(
+                onPressed: _pekerjaList.isEmpty ? null : () => setState(() { _ancakInputs.add(_AncakInput()); }),
+                icon: const Icon(Icons.add),
+                label: const Text('Tambah Pekerja'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _submitButton('Simpan Data Historis', _historisLoading, _submitHistoris),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSertifikatTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.screenH, AppSpacing.md, AppSpacing.screenH, AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(AppStrings.headingMenuSertifikat, style: AppTextStyles.headingSmall),
+          const SizedBox(height: AppSpacing.md),
+          NavMenuCard(
+            icon: Icons.fact_check,
+            title: 'Verifikasi Sertifikat',
+            onTap: () => _push(const AdminVerifikasiScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.warning_amber,
+            title: 'Alert Sertifikat',
+            onTap: () => _push(const AdminAlertScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.file_download,
+            title: 'Ekspor Program (Kredit Bank/PSR)',
+            onTap: () => _push(const AdminEksporScreen()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKoperasiTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.screenH, AppSpacing.md, AppSpacing.screenH, AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(AppStrings.headingMenuKoperasi, style: AppTextStyles.headingSmall),
+          const SizedBox(height: AppSpacing.md),
+          NavMenuCard(
+            icon: Icons.groups,
+            title: AppStrings.judulDashboardKoperasi,
+            subtitle: AppStrings.subJudulDashboardKoperasi,
+            onTap: () => _push(const AdminKoperasiScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.badge_outlined,
+            title: AppStrings.btnKelolaKemitraan,
+            subtitle: AppStrings.subJudulKemitraan,
+            onTap: () => _push(const AdminKemitraanScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.receipt_long_outlined,
+            title: AppStrings.btnDistribusiPt,
+            subtitle: AppStrings.subJudulDistribusiPt,
+            onTap: () => _push(const AdminDistribusiScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.savings_outlined,
+            title: AppStrings.btnSimpananAnggota,
+            subtitle: AppStrings.subJudulSimpanan,
+            onTap: () => _push(const AdminSimpananScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.pie_chart_outline,
+            title: AppStrings.btnShuFinal,
+            subtitle: AppStrings.subJudulShu,
+            onTap: () => _push(const AdminShuScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.inventory_2_outlined,
+            title: AppStrings.btnGudangSaprotan,
+            subtitle: AppStrings.subJudulSaprotan,
+            onTap: () => _push(const AdminSaprotanScreen()),
+          ),
+          NavMenuCard(
+            icon: Icons.request_quote_outlined,
+            title: AppStrings.btnKelolaPinjaman,
+            subtitle: AppStrings.subJudulPinjaman,
+            onTap: () => _push(const AdminPinjamanScreen()),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _sectionCard({required String title, required List<Widget> children}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: Colors.grey[300]!),
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const Divider(),
+          Text(title, style: AppTextStyles.headingSmall),
+          const Divider(height: AppSpacing.xl2),
           ...children,
         ],
       ),
@@ -462,16 +575,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _submitButton(String label, bool loading, VoidCallback onPressed, Color color) {
+  Widget _submitButton(String label, bool loading, VoidCallback onPressed) {
     return SizedBox(
       width: double.infinity,
+      height: 48,
       child: ElevatedButton(
         onPressed: loading ? null : onPressed,
-        style: ElevatedButton.styleFrom(backgroundColor: color, padding: const EdgeInsets.all(14)),
         child: loading
             ? const SizedBox(height: 20, width: 20,
-                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-            : Text(label, style: const TextStyle(color: Colors.white)),
+                child: CircularProgressIndicator(color: AppColors.textOnPrimary, strokeWidth: 2))
+            : Text(label),
       ),
     );
   }

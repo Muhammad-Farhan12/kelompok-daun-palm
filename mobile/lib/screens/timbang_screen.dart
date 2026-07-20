@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../core/constants/app_strings.dart';
 import '../models/lahan.dart';
 import '../models/pekerja.dart';
 import '../models/price.dart';
@@ -330,9 +331,28 @@ class _TimbangScreenState extends State<TimbangScreen> {
                             children: [
                               const Icon(Icons.price_change, color: Color(0xFF2E7D32)),
                               const SizedBox(width: 8),
-                              Text(
-                                'Harga TBS Hari Ini: Rp ${_price!.hargaPerKg.toStringAsFixed(0)}/kg',
-                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              Expanded(
+                                child: Text(
+                                  '${AppStrings.labelHargaDasarKoperasi}: Rp ${_price!.hargaPerKg.toStringAsFixed(0)}/kg',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.info_outline, size: 18, color: Color(0xFF2E7D32)),
+                                tooltip: AppStrings.tooltipHargaDasarKoperasi,
+                                onPressed: () => showDialog(
+                                  context: context,
+                                  builder: (dialogContext) => AlertDialog(
+                                    title: Text(AppStrings.labelHargaDasarKoperasi),
+                                    content: Text(AppStrings.tooltipHargaDasarKoperasi),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dialogContext),
+                                        child: Text(AppStrings.btnBatal),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ],
                           ),

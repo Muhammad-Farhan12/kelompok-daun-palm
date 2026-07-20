@@ -24,7 +24,7 @@ extension on LoginRole {
     switch (this) {
       case LoginRole.pemilik: return 'Login Pemilik Kebun';
       case LoginRole.mandor: return 'Login Mandor';
-      case LoginRole.admin: return 'Login Admin / PT';
+      case LoginRole.admin: return 'Login Admin';
     }
   }
 
