@@ -3,6 +3,7 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const supabase = require('../db/database');
 const auth = require('../middleware/authMiddleware');
 const role = require('../middleware/roleMiddleware');
+const { getBulanIniRange, getShuPoolUntukBulan, getProduksiPerAnggota } = require('./koperasiHelper');
 
 const router = express.Router();
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
@@ -40,8 +41,30 @@ async function getPemilikContext(ownerId) {
   return { lahanList, sesiList: sesiList || [], hargaAktif };
 }
 
+// ── Helper: posisi Pemilik di koperasi (kontribusi, rank, estimasi SHU) — FR-064 ─────
+async function getKoperasiContextForOwner(ownerId) {
+  const bulanIni = getBulanIniRange();
+  const [{ list, totalKg }, shuPool] = await Promise.all([
+    getProduksiPerAnggota(bulanIni.start, bulanIni.end),
+    getShuPoolUntukBulan(bulanIni.start),
+  ]);
+
+  const totalAnggota = list.length;
+  const idx = list.findIndex(m => m.pemilik_id === ownerId);
+  const saya = idx >= 0 ? list[idx] : null;
+
+  return {
+    kontribusiPersen: saya ? saya.kontribusi_persen : 0,
+    posisiRank: idx >= 0 ? idx + 1 : null,
+    totalAnggota,
+    totalKoperasiKg: totalKg,
+    estimasiShuRp: saya && shuPool > 0 ? Number(((saya.kontribusi_persen / 100) * shuPool).toFixed(2)) : 0,
+    shuPoolBulanIni: shuPool,
+  };
+}
+
 // ── Helper: build system prompt ──────────────────────────────────────────
-function buildSystemPrompt(fullName, ctx) {
+function buildSystemPrompt(fullName, ctx, koperasiCtx) {
   const { lahanList, sesiList, hargaAktif } = ctx;
 
   const totalPanen3Bulan = sesiList.reduce((sum, s) => sum + (parseFloat(s.berat_bersih_kg) || 0), 0);
@@ -81,7 +104,12 @@ ${lahanInfo}
 HARGA TERKINI:
 - Harga TBS dari PT: ${harga}
 
-Gunakan data di atas untuk rekomendasi spesifik terkait produksi dan penjualan panen.`;
+POSISI DI KOPERASI (bulan berjalan):
+- Kontribusi: ${koperasiCtx.kontribusiPersen.toFixed(1)}% dari total produksi koperasi
+- Peringkat: ${koperasiCtx.posisiRank ? `#${koperasiCtx.posisiRank} dari ${koperasiCtx.totalAnggota} anggota` : 'belum ada data panen bulan ini'}
+- Estimasi SHU bulan ini: Rp ${Math.round(koperasiCtx.estimasiShuRp).toLocaleString('id')} (SIMULASI, nilai final ditetapkan di RAT)
+
+Gunakan data di atas untuk rekomendasi spesifik terkait produksi, penjualan panen, dan posisi keanggotaan koperasi.`;
 }
 
 // ── Helper: context status sertifikat koperasi untuk chatbot Admin ───────
@@ -181,8 +209,11 @@ router.post('/message', auth, role('owner', 'admin'), async (req, res) => {
       const ctx = await getAdminSertifikatContext();
       systemPrompt = buildAdminSystemPrompt(userRow?.full_name || 'Admin', ctx);
     } else {
-      const ctx = await getPemilikContext(req.user.userId);
-      systemPrompt = buildSystemPrompt(userRow?.full_name || 'Pemilik Kebun', ctx);
+      const [ctx, koperasiCtx] = await Promise.all([
+        getPemilikContext(req.user.userId),
+        getKoperasiContextForOwner(req.user.userId),
+      ]);
+      systemPrompt = buildSystemPrompt(userRow?.full_name || 'Pemilik Kebun', ctx, koperasiCtx);
     }
 
     const chat = geminiModel.startChat({

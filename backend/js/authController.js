@@ -47,6 +47,15 @@ router.post('/register', async (req, res) => {
       console.error('[register] Gagal kirim OTP verifikasi email:', otpErr.message);
     }
 
+    // FR-M01 (docs/PRD-fase2.md §1): setiap Pemilik baru otomatis dapat baris
+    // keanggotaan status 'pending' — TIDAK menghalangi akses fitur operasional
+    // (DC-12), hanya prasyarat untuk fitur keuangan koperasi di modul lain.
+    try {
+      await supabase.from('keanggotaan').insert({ pemilik_id: owner.id, status: 'pending' });
+    } catch (keanggotaanErr) {
+      console.error('[register] Gagal membuat baris keanggotaan:', keanggotaanErr.message);
+    }
+
     res.json({ token: signToken(owner), role: 'owner' });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message });

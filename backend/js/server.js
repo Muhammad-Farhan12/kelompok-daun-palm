@@ -19,6 +19,15 @@ app.use('/api/lahan',   require('./sertifikatController'));
 app.use('/api/admin',   require('./adminSertifikatController'));
 app.use('/api/lahan',   require('./agronomyController'));
 app.use('/api/admin',   require('./adminAgronomyController'));
+app.use('/api/admin',   require('./adminKoperasiController'));
+app.use('/api/pemilik', require('./pemilikKoperasiController'));
+app.use('/api/admin',   require('./adminKemitraanController'));
+app.use('/api/pemilik', require('./pemilikKemitraanController'));
+app.use('/api/admin',   require('./adminDistribusiController'));
+app.use('/api/admin',   require('./adminShuController'));
+app.use('/api/pemilik', require('./pemilikShuController'));
+app.use('/api/admin',   require('./adminSaprotanController'));
+app.use('/api/pemilik', require('./pemilikSaprotanController'));
 
 // Cron harian 00:00 WIB — generate alert sertifikat (HGU expired, belum STDB, nama tidak cocok, dll)
 cron.schedule('0 0 * * *', () => {

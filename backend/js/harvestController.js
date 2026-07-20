@@ -25,9 +25,23 @@ const getLahanOwner = async (lahanId) => {
 };
 
 // Simpan satu sesi panen + baris ancak_pekerja-nya. `ancak` = [{ pekerja_id, porsi_ha }, ...]
+// Idempoten lewat client_local_id (dikirim mobile, lihat sesi_panen.dart) — kalau sesi
+// dengan client_local_id yang sama dari mandor ini sudah pernah tersimpan (mis. request
+// sync/submit terkirim >1x karena race condition reconnect di client), baris yang sudah
+// ada dikembalikan apa adanya, TIDAK insert lagi (cegah data dobel di dashboard Pemilik).
 const simpanSesiPanen = async (mandorId, payload) => {
-  const { lahan_id, bruto_kg, tara_kg, session_date, ancak = [], biaya_transport, catatan } = payload;
+  const { lahan_id, bruto_kg, tara_kg, session_date, ancak = [], biaya_transport, catatan, client_local_id } = payload;
   const tanggal = session_date || new Date().toISOString().split('T')[0];
+
+  if (client_local_id) {
+    const { data: existing } = await supabase
+      .from('sesi_panen')
+      .select('*')
+      .eq('mandor_id', mandorId)
+      .eq('client_local_id', client_local_id)
+      .maybeSingle();
+    if (existing) return existing;
+  }
 
   const [harga_per_kg, tarif] = await Promise.all([
     getHargaTbsAktif(tanggal),
@@ -45,9 +59,21 @@ const simpanSesiPanen = async (mandorId, payload) => {
       harga_per_kg, total_luas_ha: totalLuasHa,
       tarif_mandor_per_ha: tarif.tarif_mandor_per_ha,
       biaya_transport: biaya_transport || 0, catatan,
+      client_local_id: client_local_id || null,
     })
     .select().single();
-  if (sesiErr) throw sesiErr;
+  if (sesiErr) {
+    // Race lost terhadap request duplikat lain yang barusan insert duluan (dua
+    // request nyaris bersamaan lolos dari cek existing di atas) — index unik
+    // parsial di client_local_id akan menolak insert ini, ambil baris yang menang.
+    if (sesiErr.code === '23505' && client_local_id) {
+      const { data: existing } = await supabase
+        .from('sesi_panen').select('*')
+        .eq('mandor_id', mandorId).eq('client_local_id', client_local_id).single();
+      if (existing) return existing;
+    }
+    throw sesiErr;
+  }
 
   if (ancak.length > 0) {
     const ancakRows = ancak.map(a => ({

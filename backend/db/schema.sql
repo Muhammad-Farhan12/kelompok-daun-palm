@@ -5,6 +5,22 @@
 -- v5: sertifikat tanah + status lahan kosong/ditanam (lihat migration_005_sertifikat.sql)
 -- v6: modul agronomi baru — cuaca, hama, pemupukan (lihat migration_006_agronomi.sql).
 --     Dibangun ulang dari nol (bukan restore v4) — skema, scope, dan cakupan fitur beda.
+-- v7: Dashboard Koperasi (Admin) + Card Status Koperasi (Pemilik) — tabel koperasi_config
+--     + view v_koperasi_stats_bulan_ini (lihat migration_007_koperasi.sql, PRD v2.2 §6.9-6.10).
+-- v8: Modul Manajemen Kemitraan Formal (Fase 2.1) — tabel keanggotaan + kontrak_keanggotaan,
+--     definisi total_anggota_aktif di v_koperasi_stats_bulan_ini diubah dari
+--     lahan.status_verifikasi='verified' jadi keanggotaan.status='aktif' (lihat docs/PRD-fase2.md §1).
+-- v9: Modul Distribusi & Penjualan ke PT (Fase 2.2) — tabel invoice_pt + invoice_pt_detail +
+--     pembayaran_pt (lihat docs/PRD-fase2.md §2). Perlu bucket Supabase Storage 'invoice-pt'
+--     (privat, dibuat manual di dashboard — sama seperti bucket 'dokumen-sertifikat').
+-- v10: Modul Pemberdayaan Ekonomi & Keuangan — SHU Final (Fase 2.3) — tabel simpanan_anggota +
+--      shu_final, kolom rasio SHU baru di koperasi_config (lihat docs/PRD-fase2.md §3).
+-- v11: Modul Peningkatan Kapasitas & Saprotan (Fase 2.4) — tabel inventaris_saprotan +
+--      mutasi_saprotan + pengajuan_pinjaman + cicilan_pinjaman + pembayaran_mandiri_pinjaman
+--      (lihat docs/PRD-fase2.md §4). cicilan_pinjaman.shu_final_id_sumber FK ke shu_final(id)
+--      dari v10 — urutan v10 sebelum v11 di file ini WAJIB dijaga.
+-- v12: kolom sesi_panen.client_local_id (+ unique index parsial) — perbaikan bug data
+--      panen dobel di dashboard Pemilik akibat race condition sync offline Mandor.
 
 CREATE TABLE IF NOT EXISTS users (
   id                 SERIAL PRIMARY KEY,
@@ -146,6 +162,15 @@ CREATE TABLE IF NOT EXISTS sesi_panen (
   synced                BOOLEAN DEFAULT TRUE,
   created_at            TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- v12: kunci idempotensi kirim dari mobile (mobile/lib/models/sesi_panen.dart localId) —
+-- mencegah sesi_panen dobel kalau request sync/submit terkirim >1x (race condition
+-- reconnect di client, atau retry jaringan). NULL diperbolehkan untuk baris lama/
+-- input admin yang tidak mengirim client_local_id. Index unik PARSIAL (hanya saat
+-- tidak NULL) supaya banyak baris NULL tidak saling dianggap konflik.
+ALTER TABLE sesi_panen ADD COLUMN IF NOT EXISTS client_local_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sesi_panen_client_local_id
+  ON sesi_panen(mandor_id, client_local_id) WHERE client_local_id IS NOT NULL;
 
 -- Porsi ancak per pekerja per sesi — dasar upah pekerja
 CREATE TABLE IF NOT EXISTS ancak_pekerja (
@@ -372,3 +397,301 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) terakhir ON TRUE
 WHERE l.is_active = TRUE;
+
+-- ============================================================
+-- v7: Dashboard Koperasi (Admin) + Card Status Koperasi (Pemilik)
+-- Lihat migration_007_koperasi.sql untuk changelog & rasional.
+-- ============================================================
+
+-- Konfigurasi koperasi — saat ini hanya MONTHLY_SHU_POOL per bulan (basis simulasi SHU FR-K07/KP02).
+CREATE TABLE IF NOT EXISTS koperasi_config (
+  id                SERIAL PRIMARY KEY,
+  monthly_shu_pool  NUMERIC(15,0) NOT NULL CHECK (monthly_shu_pool >= 0),
+  berlaku_bulan     DATE NOT NULL,      -- selalu tanggal 1, format YYYY-MM-01
+  catatan           TEXT,
+  set_oleh          INTEGER REFERENCES users(id),
+  created_at        TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (berlaku_bulan)
+);
+
+-- View agregasi 4 kartu statistik utama Dashboard Koperasi (bulan berjalan) — FR-K01/K04, DC-09.
+-- Top 5 kontributor & tren produksi tetap dihitung terpisah di koperasiHelper.js (butuh agregasi per-anggota).
+-- Definisi total_anggota_aktif di sini masih basis lahan verified (versi v7 asli) — di-REPLACE
+-- lagi jadi basis keanggotaan.status='aktif' di section v8 di bawah, SETELAH tabel keanggotaan
+-- ada (CREATE VIEW mensyaratkan tabel yang dirujuk sudah ada, tidak bisa forward-reference).
+CREATE OR REPLACE VIEW v_koperasi_stats_bulan_ini AS
+SELECT
+  DATE_TRUNC('month', CURRENT_DATE)::DATE AS periode,
+
+  (SELECT COUNT(DISTINCT l.pemilik_id)
+   FROM lahan l
+   WHERE l.status_verifikasi = 'verified' AND l.is_active = TRUE) AS total_anggota_aktif,
+
+  (SELECT COUNT(*) FROM lahan
+   WHERE status_verifikasi = 'verified' AND is_active = TRUE) AS total_lahan_tersertifikat,
+
+  (SELECT COALESCE(SUM(luas_ha), 0) FROM lahan
+   WHERE status_verifikasi = 'verified' AND is_active = TRUE) AS total_luas_ha,
+
+  (SELECT COALESCE(SUM(berat_bersih_kg), 0) / 1000
+   FROM sesi_panen
+   WHERE tanggal_panen >= DATE_TRUNC('month', CURRENT_DATE)) AS total_panen_ton,
+
+  (SELECT COALESCE(SUM(nilai_jual), 0)
+   FROM sesi_panen
+   WHERE tanggal_panen >= DATE_TRUNC('month', CURRENT_DATE)) AS total_nilai_jual,
+
+  (SELECT monthly_shu_pool FROM koperasi_config
+   WHERE berlaku_bulan = DATE_TRUNC('month', CURRENT_DATE)::DATE) AS shu_pool_bulan_ini;
+
+-- ============================================================
+-- v8: Modul Manajemen Kemitraan Formal (Fase 2.1)
+-- Lihat docs/PRD-fase2.md §1 untuk FR lengkap & rasional.
+-- ============================================================
+
+-- Status keanggotaan resmi per Pemilik (siklus hidup: pending → aktif → nonaktif/keluar).
+-- Prasyarat legal untuk modul keuangan koperasi (SHU/simpanan/pinjaman) di fase berikutnya —
+-- TAPI tidak pernah jadi gerbang akses fitur operasional (DC-12): Pemilik ber-status
+-- 'pending' tetap bisa pakai semua fitur MVP.
+CREATE TABLE IF NOT EXISTS keanggotaan (
+  id                  SERIAL PRIMARY KEY,
+  pemilik_id          INTEGER NOT NULL REFERENCES users(id) UNIQUE,
+  nomor_anggota       TEXT UNIQUE,                 -- diisi sistem saat disetujui, format 'KOP-2026-0001'
+  kelas_anggota       TEXT NOT NULL DEFAULT 'biasa' CHECK (kelas_anggota IN ('biasa','pengurus','kehormatan')),
+  status              TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','aktif','nonaktif','keluar')),
+  tanggal_bergabung   DATE,
+  tanggal_keluar      DATE,
+  alasan_keluar       TEXT,
+  disetujui_oleh      INTEGER REFERENCES users(id),
+  catatan_admin       TEXT,
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_keanggotaan_status ON keanggotaan(status);
+
+-- Definisi ULANG v_koperasi_stats_bulan_ini (dibuat pertama kali di section v7 di atas) —
+-- total_anggota_aktif sekarang basis keanggotaan.status='aktif', bukan lagi lahan verified.
+-- Ini breaking change disengaja (anggota bisa punya lahan verified tapi belum resmi jadi
+-- anggota koperasi / belum tanda tangan kontrak) — lihat docs/PRD-fase2.md §1.2.
+CREATE OR REPLACE VIEW v_koperasi_stats_bulan_ini AS
+SELECT
+  DATE_TRUNC('month', CURRENT_DATE)::DATE AS periode,
+
+  (SELECT COUNT(*) FROM keanggotaan WHERE status = 'aktif') AS total_anggota_aktif,
+
+  (SELECT COUNT(*) FROM lahan
+   WHERE status_verifikasi = 'verified' AND is_active = TRUE) AS total_lahan_tersertifikat,
+
+  (SELECT COALESCE(SUM(luas_ha), 0) FROM lahan
+   WHERE status_verifikasi = 'verified' AND is_active = TRUE) AS total_luas_ha,
+
+  (SELECT COALESCE(SUM(berat_bersih_kg), 0) / 1000
+   FROM sesi_panen
+   WHERE tanggal_panen >= DATE_TRUNC('month', CURRENT_DATE)) AS total_panen_ton,
+
+  (SELECT COALESCE(SUM(nilai_jual), 0)
+   FROM sesi_panen
+   WHERE tanggal_panen >= DATE_TRUNC('month', CURRENT_DATE)) AS total_nilai_jual,
+
+  (SELECT monthly_shu_pool FROM koperasi_config
+   WHERE berlaku_bulan = DATE_TRUNC('month', CURRENT_DATE)::DATE) AS shu_pool_bulan_ini;
+
+-- Kontrak keanggotaan digital — snapshot teks kontrak per persetujuan (audit trail,
+-- tidak berubah walau template direvisi di masa depan).
+CREATE TABLE IF NOT EXISTS kontrak_keanggotaan (
+  id                      SERIAL PRIMARY KEY,
+  keanggotaan_id          INTEGER NOT NULL REFERENCES keanggotaan(id),
+  versi_template          TEXT NOT NULL,
+  isi_kontrak_snapshot    TEXT NOT NULL,
+  status                  TEXT NOT NULL DEFAULT 'menunggu_ttd'
+                          CHECK (status IN ('menunggu_ttd','disetujui','ditolak','berakhir')),
+  disetujui_at            TIMESTAMPTZ,
+  bukti_persetujuan       TEXT,                    -- checkbox + timestamp + device info (e-signature sederhana, BUKAN PKI/tanda tangan digital resmi)
+  created_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_kontrak_keanggotaan ON kontrak_keanggotaan(keanggotaan_id);
+
+-- Backfill: akun Pemilik yang sudah ada sebelum v8 belum punya baris keanggotaan
+-- (FR-M01 hanya jalan otomatis untuk registrasi baru) — idempoten, aman diulang.
+INSERT INTO keanggotaan (pemilik_id, status)
+SELECT u.id, 'pending' FROM users u
+WHERE u.role = 'owner' AND NOT EXISTS (SELECT 1 FROM keanggotaan k WHERE k.pemilik_id = u.id);
+
+-- ============================================================
+-- v9: Modul Distribusi & Penjualan ke PT (Fase 2.2)
+-- Lihat docs/PRD-fase2.md §2 untuk FR lengkap & rasional.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS invoice_pt (
+  id                SERIAL PRIMARY KEY,
+  nomor_invoice     TEXT UNIQUE NOT NULL,        -- format 'INV/KOP/2026/07/0001'
+  periode_mulai     DATE NOT NULL,
+  periode_selesai   DATE NOT NULL,
+  total_berat_kg    NUMERIC(12,2) NOT NULL,
+  harga_per_kg      NUMERIC(10,2) NOT NULL,      -- harga final hasil negosiasi PT — boleh beda dari harga_tbs (lihat §1 v8 & docs/PRD-fase2.md §2.2)
+  total_tagihan     NUMERIC(15,0) NOT NULL,      -- total_berat_kg * harga_per_kg
+  status            TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft','terkirim','dibayar_sebagian','lunas','dibatalkan')),
+  file_pdf_url      TEXT,                        -- storage_path di bucket 'invoice-pt', bukan URL publik langsung
+  dibuat_oleh       INTEGER REFERENCES users(id),
+  created_at        TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Setiap sesi_panen HANYA boleh masuk 1 invoice (UNIQUE sesi_panen_id) — mencegah tagih ganda.
+-- nilai_jual_dasar = snapshot sesi_panen.nilai_jual (harga dasar) saat masuk invoice — dasar
+-- perhitungan margin_kolektif (FR-D13) tanpa perlu re-join sesi_panen tiap kali dihitung.
+CREATE TABLE IF NOT EXISTS invoice_pt_detail (
+  id                SERIAL PRIMARY KEY,
+  invoice_id        INTEGER NOT NULL REFERENCES invoice_pt(id),
+  sesi_panen_id     INTEGER NOT NULL REFERENCES sesi_panen(id) UNIQUE,
+  pemilik_id        INTEGER NOT NULL REFERENCES users(id),
+  berat_bersih_kg   NUMERIC(10,2) NOT NULL,
+  nilai_jual_dasar  NUMERIC(15,0) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_invoice_pt_detail_invoice ON invoice_pt_detail(invoice_id);
+
+CREATE TABLE IF NOT EXISTS pembayaran_pt (
+  id                SERIAL PRIMARY KEY,
+  invoice_id        INTEGER NOT NULL REFERENCES invoice_pt(id),
+  jumlah_dibayar    NUMERIC(15,0) NOT NULL CHECK (jumlah_dibayar > 0),
+  tanggal_bayar     DATE NOT NULL,
+  metode            TEXT,                        -- transfer bank, cek, tunai — pencatatan manual, BUKAN payment gateway
+  bukti_url         TEXT,
+  catatan           TEXT,
+  dicatat_oleh      INTEGER REFERENCES users(id),
+  created_at        TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pembayaran_pt_invoice ON pembayaran_pt(invoice_id);
+
+-- ============================================================
+-- v10: Modul Pemberdayaan Ekonomi & Keuangan — SHU Final (Fase 2.3)
+-- Lihat docs/PRD-fase2.md §3 untuk FR lengkap & rasional.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS simpanan_anggota (
+  id                SERIAL PRIMARY KEY,
+  pemilik_id        INTEGER NOT NULL REFERENCES users(id),
+  jenis             TEXT NOT NULL CHECK (jenis IN ('pokok','wajib','sukarela')),
+  tipe_transaksi    TEXT NOT NULL CHECK (tipe_transaksi IN ('setor','tarik')),
+  jumlah            NUMERIC(15,0) NOT NULL CHECK (jumlah > 0),
+  tanggal           DATE NOT NULL,
+  keterangan        TEXT,
+  dicatat_oleh      INTEGER REFERENCES users(id),
+  created_at        TIMESTAMPTZ DEFAULT NOW()
+);
+-- Saldo TIDAK disimpan sebagai kolom — selalu dihitung SUM(setor) - SUM(tarik) per pemilik per
+-- jenis di shuHelper.js, supaya auditable dan tidak ada risiko saldo "drift" dari bug update.
+
+CREATE INDEX IF NOT EXISTS idx_simpanan_pemilik ON simpanan_anggota(pemilik_id);
+
+-- Rasio alokasi SHU (60% dari kontribusi panen, 40% dari partisipasi simpanan) dikonfirmasi
+-- sebagai default FINAL 17 Jul 2026 (bukan placeholder) — boleh diubah Admin lewat
+-- PUT /api/admin/koperasi-config kalau AD/ART koperasi riil menetapkan angka lain.
+ALTER TABLE koperasi_config ADD COLUMN IF NOT EXISTS rasio_shu_dari_panen_persen NUMERIC(5,2) DEFAULT 60;
+ALTER TABLE koperasi_config ADD COLUMN IF NOT EXISTS rasio_shu_dari_simpanan_persen NUMERIC(5,2) DEFAULT 40;
+
+CREATE TABLE IF NOT EXISTS shu_final (
+  id                            SERIAL PRIMARY KEY,
+  tahun_buku                    INTEGER NOT NULL,
+  pemilik_id                    INTEGER NOT NULL REFERENCES users(id),
+  total_kg_kontribusi           NUMERIC(12,2) NOT NULL,
+  persen_kontribusi_panen       NUMERIC(6,3) NOT NULL,
+  total_simpanan_tahun_ini      NUMERIC(15,0) NOT NULL,
+  persen_partisipasi_simpanan   NUMERIC(6,3) NOT NULL,
+  total_shu_pool_tahunan        NUMERIC(15,0) NOT NULL,   -- = margin_kolektif (invoice LUNAS tahun itu) dikurangi biaya operasional koperasi (input manual Admin)
+  shu_dari_panen                NUMERIC(15,0) NOT NULL,
+  shu_dari_simpanan             NUMERIC(15,0) NOT NULL,
+  potongan_cicilan_pinjaman     NUMERIC(15,0) NOT NULL DEFAULT 0,
+  shu_final_diterima            NUMERIC(15,0) NOT NULL,   -- shu_dari_panen + shu_dari_simpanan - potongan_cicilan_pinjaman
+  catatan_koreksi               TEXT,                     -- wajib diisi kalau Admin koreksi manual sebelum sahkan (FR-E08)
+  status_pembayaran             TEXT NOT NULL DEFAULT 'draft'
+                                CHECK (status_pembayaran IN ('draft','disahkan_rat','dibayar')),
+  tanggal_dibayar                DATE,
+  created_at                    TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (tahun_buku, pemilik_id)
+);
+
+-- ============================================================
+-- v11: Modul Peningkatan Kapasitas & Saprotan (Fase 2.4)
+-- Lihat docs/PRD-fase2.md §4 untuk FR lengkap & rasional.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS inventaris_saprotan (
+  id                    SERIAL PRIMARY KEY,
+  nama_item             TEXT NOT NULL,
+  kategori              TEXT NOT NULL CHECK (kategori IN ('pupuk','obat_hama','lainnya')),
+  satuan                TEXT NOT NULL,             -- kg, liter, sak
+  stok_saat_ini         NUMERIC(12,2) NOT NULL DEFAULT 0,
+  harga_per_satuan      NUMERIC(12,0) NOT NULL,    -- harga koperasi ke anggota (bisa disubsidi)
+  stok_minimum_alert    NUMERIC(12,2) DEFAULT 0,
+  created_at            TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mutasi_saprotan (
+  id                      SERIAL PRIMARY KEY,
+  item_id                 INTEGER NOT NULL REFERENCES inventaris_saprotan(id),
+  tipe                    TEXT NOT NULL CHECK (tipe IN ('masuk','keluar')),
+  jumlah                  NUMERIC(12,2) NOT NULL CHECK (jumlah > 0),
+  pemilik_id              INTEGER REFERENCES users(id),        -- NULL jika 'masuk' (restock dari supplier)
+  pengajuan_pinjaman_id   INTEGER,                              -- FK ditambahkan setelah tabel di bawah dibuat
+  tanggal                 DATE NOT NULL,
+  dicatat_oleh            INTEGER REFERENCES users(id),
+  created_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pengajuan_pinjaman (
+  id                    SERIAL PRIMARY KEY,
+  pemilik_id            INTEGER NOT NULL REFERENCES users(id),
+  jenis                 TEXT NOT NULL CHECK (jenis IN ('modal_tunai','saprotan')),
+  item_id               INTEGER REFERENCES inventaris_saprotan(id),   -- wajib diisi jika jenis='saprotan'
+  jumlah_diminta        NUMERIC(12,2) NOT NULL,     -- Rupiah utk modal_tunai, kuantitas utk saprotan
+  nilai_rupiah          NUMERIC(15,0) NOT NULL,     -- total nilai pinjaman dalam Rupiah
+  tujuan                TEXT,
+  status                TEXT NOT NULL DEFAULT 'diajukan'
+                        CHECK (status IN ('diajukan','disetujui','ditolak','disalurkan','lunas','macet')),
+  jumlah_cicilan        INTEGER NOT NULL DEFAULT 1, -- dalam satuan "tahun buku SHU", bukan bulan
+  sumber_potongan       TEXT NOT NULL DEFAULT 'shu_tahunan' CHECK (sumber_potongan IN ('shu_tahunan')),
+  catatan_admin         TEXT,
+  disetujui_oleh        INTEGER REFERENCES users(id),
+  created_at            TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE mutasi_saprotan
+  DROP CONSTRAINT IF EXISTS fk_mutasi_pinjaman;
+ALTER TABLE mutasi_saprotan
+  ADD CONSTRAINT fk_mutasi_pinjaman FOREIGN KEY (pengajuan_pinjaman_id) REFERENCES pengajuan_pinjaman(id);
+
+CREATE TABLE IF NOT EXISTS cicilan_pinjaman (
+  id                    SERIAL PRIMARY KEY,
+  pinjaman_id           INTEGER NOT NULL REFERENCES pengajuan_pinjaman(id),
+  cicilan_ke            INTEGER NOT NULL,
+  tahun_buku_jatuh_tempo INTEGER NOT NULL,
+  jumlah_wajib          NUMERIC(15,0) NOT NULL,
+  jumlah_terpotong      NUMERIC(15,0) NOT NULL DEFAULT 0,
+  shu_final_id_sumber   INTEGER REFERENCES shu_final(id),  -- diisi otomatis saat SHU memotong cicilan ini (FR-SAP12) — batch SHU TERAKHIR yang menyentuh baris ini, bukan satu-satunya sumber (lihat pembayaran_mandiri_pinjaman)
+  status                TEXT NOT NULL DEFAULT 'belum_jatuh_tempo'
+                        CHECK (status IN ('belum_jatuh_tempo','lunas','terpotong_sebagian','gagal_potong')),
+  created_at            TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (pinjaman_id, cicilan_ke)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cicilan_pinjaman_jatuh_tempo ON cicilan_pinjaman(tahun_buku_jatuh_tempo, status);
+
+-- Pembayaran cicilan sukarela oleh Pemilik dari uang panen harian sendiri — terpisah dari
+-- potongan otomatis SHU tahunan (FR-SAP12). Dicatat manual, BUKAN payment gateway (DC-11).
+CREATE TABLE IF NOT EXISTS pembayaran_mandiri_pinjaman (
+  id                SERIAL PRIMARY KEY,
+  pinjaman_id       INTEGER NOT NULL REFERENCES pengajuan_pinjaman(id),
+  jumlah            NUMERIC(15,0) NOT NULL CHECK (jumlah > 0),
+  tanggal           DATE NOT NULL,
+  keterangan        TEXT,
+  dicatat_oleh      INTEGER REFERENCES users(id),   -- Pemilik yang bersangkutan, atau Admin atas nama Pemilik
+  created_at        TIMESTAMPTZ DEFAULT NOW()
+);
+-- Alokasi: tiap pembayaran mandiri diterapkan ke cicilan_pinjaman ber-status BUKAN 'lunas' dengan
+-- tahun_buku_jatuh_tempo PALING AWAL dulu (waterfall) — lihat alokasikanPembayaranMandiri()
+-- di backend/js/saprotanHelper.js. jumlah_terpotong pada cicilan_pinjaman jadi akumulasi dari
+-- DUA sumber (potongan SHU otomatis + pembayaran mandiri).

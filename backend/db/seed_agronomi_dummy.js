@@ -14,7 +14,6 @@ const { predictWeather } = require('../js/agronomyHelper');
 const DUMMY_TAG = '[DUMMY]';
 const OUT_DIR = path.join(__dirname, 'dummy');
 
-// PRNG sederhana & deterministik (mulberry32) — supaya data dummy konsisten tiap di-generate ulang,
 // tanpa nambah dependency baru untuk random seeding.
 function mulberry32(seed) {
   return function () {
